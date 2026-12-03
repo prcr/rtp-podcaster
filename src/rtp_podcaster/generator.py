@@ -17,6 +17,11 @@ DEFAULT_CATEGORY = "Music"
 DEFAULT_EXPLICIT = "no"
 DEFAULT_TYPE = "episodic"
 
+# RSS requires a length on an enclosure. Measuring it would mean a HEAD request per
+# episode against a host that challenges automated traffic, and podcast clients read the
+# length from the response they get anyway, so it is published as 0.
+ENCLOSURE_LENGTH = "0"
+
 
 class RSSGenerator:
     """Generates an RSS 2.0 valid podcast XML stream natively applying podcast tags."""
@@ -138,7 +143,7 @@ class RSSGenerator:
         # Apply maximum historic limitation logic natively
         all_entries_data = all_entries_data[:max_episodes]
 
-        # Pipe combined datasets securely backward tracking mapping values gracefully
+        # feedgen prepends each entry, so walk backwards to end up newest first
         for edata in reversed(all_entries_data):
             if not edata.get("enclosure_url"):
                 # An entry with no audio is dropped from the feed, so say which one
@@ -155,7 +160,7 @@ class RSSGenerator:
             fe.link(href=str(edata["link"]))
 
             # Explicit extension tag integrations
-            fe.enclosure(edata["enclosure_url"], "0", "audio/mpeg")
+            fe.enclosure(edata["enclosure_url"], ENCLOSURE_LENGTH, "audio/mpeg")
 
             # Applied to every entry, not just the new ones: entries read back from the
             # feed carry no artwork of their own, so setting it per episode left the
