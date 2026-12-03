@@ -3,7 +3,7 @@
 import logging
 import os
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Optional
 
 import feedparser
 from feedgen.feed import FeedGenerator
@@ -27,23 +27,48 @@ class RSSGenerator:
         self.program_id = extract_program_id(show_url)
         self.show_name = show_name or f"RTP Play Show #{self.program_id}"
 
-    def get_existing_guids(self, feed_path: str) -> set[str]:
-        """Return a set of episode GUIDs originally present inside the existing feed."""
-        if not os.path.exists(feed_path):
-            return set()
+    def read_existing_entries(self, feed_path: str) -> list[dict[str, Any]]:
+        """Read the published feed into plain entry dicts, newest first.
 
-        guids = set()
+        Returns an empty list when the feed is absent or unreadable, so a first run and a
+        corrupted file both behave as "no history" rather than aborting.
+        """
+        if not os.path.exists(feed_path):
+            return []
+
+        entries: list[dict[str, Any]] = []
         try:
             parsed = feedparser.parse(feed_path)
-            for entry in parsed.entries:
-                if "id" in entry:
-                    guids.add(entry.id)
-                elif "guid" in entry:
-                    guids.add(entry.guid)
-        except Exception as e:
-            logger.warning("Could not gracefully parse existing feed %s: %s", feed_path, e)
+        except Exception as exc:
+            logger.warning("Could not gracefully parse existing feed %s: %s", feed_path, exc)
+            return []
 
-        return guids
+        for entry in parsed.entries:
+            enclosure_url = None
+            if getattr(entry, "enclosures", None):
+                enclosure_url = entry.enclosures[0].get("href")
+
+            entries.append(
+                {
+                    "title": entry.get("title", "Unknown Title"),
+                    "description": entry.get("description", ""),
+                    "link": entry.get("link", ""),
+                    "guid": entry.get("id") or entry.get("guid") or "",
+                    "enclosure_url": enclosure_url,
+                    "pubDate": entry.get("published", None),
+                }
+            )
+
+        return entries
+
+    @staticmethod
+    def guids_from_entries(entries: list[dict[str, Any]]) -> set[str]:
+        """Return the GUIDs held in entries read from a feed."""
+        return {str(entry["guid"]) for entry in entries if entry.get("guid")}
+
+    def get_existing_guids(self, feed_path: str) -> set[str]:
+        """Return a set of episode GUIDs originally present inside the existing feed."""
+        return self.guids_from_entries(self.read_existing_entries(feed_path))
 
     def create_or_update_feed(
         self,
@@ -52,8 +77,14 @@ class RSSGenerator:
         max_episodes: int = 128,
         force_refresh: bool = False,
         image_url: Optional[str] = None,
+        existing_entries: Optional[list[dict[str, Any]]] = None,
     ) -> None:
-        """Parse external file, merge new elements natively, and securely dump to targets."""
+        """Parse external file, merge new elements natively, and securely dump to targets.
+
+        `existing_entries` lets a caller that has already read the feed hand the entries
+        over, so the file is parsed once per run instead of once here and once more for
+        the GUIDs.
+        """
         fg = FeedGenerator()
         fg.load_extension("podcast")
 
@@ -72,31 +103,13 @@ class RSSGenerator:
         if image_url:
             fg.image(image_url)
 
-        all_entries_data = []
+        all_entries_data: list[dict[str, Any]] = []
 
         # Read historical episodes first
-        if not force_refresh and os.path.exists(existing_feed_path):
-            try:
-                parsed = feedparser.parse(existing_feed_path)
-                for entry in parsed.entries:
-                    enc_url = None
-                    if hasattr(entry, "enclosures") and entry.enclosures:
-                        enc_url = entry.enclosures[0].get("href")
-
-                    all_entries_data.append(
-                        {
-                            "title": entry.get("title", "Unknown Title"),
-                            "description": entry.get("description", ""),
-                            "link": entry.get("link", ""),
-                            "guid": entry.get("id", ""),
-                            "enclosure_url": enc_url,
-                            "pubDate": entry.get("published", None),
-                        }
-                    )
-            except Exception as e:
-                logger.warning(
-                    "Failed building historical block map from %s: %s", existing_feed_path, e
-                )
+        if not force_refresh:
+            if existing_entries is None:
+                existing_entries = self.read_existing_entries(existing_feed_path)
+            all_entries_data.extend(existing_entries)
 
         # Add new episodes sequentially
         for idx, ep in enumerate(new_episodes):

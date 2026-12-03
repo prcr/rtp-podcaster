@@ -50,7 +50,8 @@ def test_main_no_new_episodes(mock_extractor_class, mock_generator_class):
         )
         known_url = "https://www.rtp.pt/play/p254/e1"
         mock_ext_instance.get_episode_list.return_value = [_episode(known_url)]
-        mock_gen_instance.get_existing_guids.return_value = {known_url}
+        mock_gen_instance.read_existing_entries.return_value = [{"guid": known_url}]
+        mock_gen_instance.guids_from_entries.return_value = {known_url}
 
         # Execute
         with pytest.raises(SystemExit) as exc:
@@ -105,7 +106,8 @@ def test_main_missing_show_image_only_warns(mock_extractor_class, mock_generator
         mock_ext_instance.get_show_metadata.return_value = ("Alta Tensão", None)
         known_url = "https://www.rtp.pt/play/p254/e1"
         mock_ext_instance.get_episode_list.return_value = [_episode(known_url)]
-        mock_gen_instance.get_existing_guids.return_value = {known_url}
+        mock_gen_instance.read_existing_entries.return_value = [{"guid": known_url}]
+        mock_gen_instance.guids_from_entries.return_value = {known_url}
 
         with pytest.raises(SystemExit) as exc:
             main()
@@ -135,7 +137,10 @@ def test_main_empty_episode_listing_fails(mock_extractor_class, mock_generator_c
         mock_ext_instance.get_show_metadata.return_value = ("Alta Tensão", "https://img/x.png")
         # The show page parsed, but the listing came back with no entries at all
         mock_ext_instance.get_episode_list.return_value = []
-        mock_gen_instance.get_existing_guids.return_value = {"https://www.rtp.pt/play/p254/e1"}
+        mock_gen_instance.read_existing_entries.return_value = [
+            {"guid": "https://www.rtp.pt/play/p254/e1"}
+        ]
+        mock_gen_instance.guids_from_entries.return_value = {"https://www.rtp.pt/play/p254/e1"}
 
         with pytest.raises(SystemExit) as exc:
             main()
@@ -161,7 +166,8 @@ def test_main_no_usable_episodes_fails(mock_extractor_class, mock_generator_clas
             _episode("https://www.rtp.pt/play/p254/e1"),
             _episode("https://www.rtp.pt/play/p254/e2"),
         ]
-        mock_gen_instance.get_existing_guids.return_value = set()
+        mock_gen_instance.read_existing_entries.return_value = []
+        mock_gen_instance.guids_from_entries.return_value = set()
         # Episode pages parsed but yielded no audio
         mock_ext_instance.extract_episode_metadata.return_value = (None, None)
 
@@ -191,7 +197,8 @@ def test_main_worker_exception_is_logged_not_swallowed(
             _episode("https://www.rtp.pt/play/p254/e1"),
             _episode("https://www.rtp.pt/play/p254/e2"),
         ]
-        mock_gen_instance.get_existing_guids.return_value = set()
+        mock_gen_instance.read_existing_entries.return_value = []
+        mock_gen_instance.guids_from_entries.return_value = set()
 
         def flaky(url):
             if url.endswith("e1"):

@@ -1,12 +1,30 @@
 """Tests for the generator module and feed outputs."""
 
 import os
+import pathlib
 import tempfile
 import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
 from rtp_podcaster.extractor import Episode
 from rtp_podcaster.generator import RSSGenerator
+
+SHOW_URL = "https://www.rtp.pt/play/p254/alta-tensao"
+
+
+def _ep(num):
+    """Build a publishable episode numbered for ordering assertions."""
+    url = f"https://www.rtp.pt/play/p254/e{num}/alta-tensao"
+    return Episode(
+        url=url,
+        title=f"Episode {num}",
+        date_str="02 dez. 2026",
+        guid=url,
+        mp3_url=f"https://cdn-ondemand.rtp.pt/e{num}.mp3",
+        pub_date=datetime(2026, 12, num, tzinfo=timezone.utc),
+        description="setlist",
+    )
 
 
 def test_generator_creation():
@@ -198,3 +216,32 @@ def test_generator_image_url():
             itunes_image.get("href")
             == "https://cdn-images.rtp.pt/EPG/radio/imagens/1068_12880_9537.jpg"
         )
+
+
+def test_create_or_update_feed_accepts_pre_read_entries():
+    """Verify handing over already-read entries avoids re-parsing and keeps history."""
+    with tempfile.TemporaryDirectory() as tmp:
+        feed = os.path.join(tmp, "feed.xml")
+        gen = RSSGenerator(show_url=SHOW_URL, show_name="Alta Tensão")
+        gen.create_or_update_feed([_ep(1)], feed)
+
+        entries = gen.read_existing_entries(feed)
+        assert gen.guids_from_entries(entries) == {_ep(1).guid}
+
+        with patch.object(gen, "read_existing_entries", side_effect=AssertionError("re-parsed")):
+            gen.create_or_update_feed([_ep(2)], feed, existing_entries=entries)
+
+        body = pathlib.Path(feed).read_text(encoding="utf-8")
+        assert body.count("<item>") == 2
+
+
+def test_read_existing_entries_on_missing_and_broken_feeds():
+    """Verify an absent or corrupt feed reads as no history rather than raising."""
+    with tempfile.TemporaryDirectory() as tmp:
+        gen = RSSGenerator(show_url=SHOW_URL, show_name="Alta Tensão")
+
+        assert gen.read_existing_entries(os.path.join(tmp, "absent.xml")) == []
+
+        broken = os.path.join(tmp, "broken.xml")
+        pathlib.Path(broken).write_text("<rss><channel><item", encoding="utf-8")
+        assert gen.read_existing_entries(broken) == []
