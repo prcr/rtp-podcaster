@@ -7,6 +7,7 @@ import requests
 from datetime import datetime, timezone
 
 from rtp_podcaster.extractor import (
+    BotChallengeError,
     RTPPlayExtractor,
     extract_program_id,
     parse_rtp_date,
@@ -210,3 +211,34 @@ def test_get_show_metadata_missing(mock_fetch):
     show_name, image_url = extractor.get_show_metadata()
     assert show_name is None
     assert image_url is None
+
+
+def test_fetch_raises_on_bot_challenge():
+    """Verify the bot-detection interstitial is rejected rather than parsed as a page."""
+    challenge = (
+        '<!doctype html><html lang="en"><head><title>Client Challenge</title>'
+        '<link href="/_fs-ch-1T1wmsGaOgGaSxcX/assets/styles.css" rel="stylesheet">'
+        "</head><body></body></html>"
+    )
+    extractor = RTPPlayExtractor(show_url="https://www.rtp.pt/play/p254/alta-tensao")
+
+    response = MagicMock()
+    response.text = challenge
+    response.raise_for_status.return_value = None
+
+    with patch.object(extractor.session, "get", return_value=response):
+        # HTTP 200 means raise_for_status() cannot catch this, so fetch() has to
+        with pytest.raises(BotChallengeError, match="bot-detection challenge"):
+            extractor.fetch("https://www.rtp.pt/play/p254/alta-tensao")
+
+
+def test_fetch_returns_real_page():
+    """Verify an ordinary page is returned untouched."""
+    extractor = RTPPlayExtractor(show_url="https://www.rtp.pt/play/p254/alta-tensao")
+
+    response = MagicMock()
+    response.text = '<html><meta property="og:title" content="Alta Tens&atilde;o"></html>'
+    response.raise_for_status.return_value = None
+
+    with patch.object(extractor.session, "get", return_value=response):
+        assert extractor.fetch("https://www.rtp.pt/play/p254/alta-tensao") == response.text

@@ -4,8 +4,9 @@ on:
   workflow_dispatch:
 
 env:
-  # The live URL of the published feed. Used to maintain structure parameters natively.
-  LIVE_FEED_URL: "https://dev.diffraction.pt/rtp-podcaster/p254_feed.xml"
+  # The published feed is deliberately not fetched here: this workflow rebuilds the whole
+  # feed from the snapshot, discarding whatever is live.
+  SNAPSHOT: "snapshot/p254_episodes.json"
 
 permissions:
   contents: read
@@ -22,6 +23,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Check out the episode snapshot
+        uses: actions/checkout@v6
+        with:
+          ref: episodes
+          path: snapshot
+
       - name: Install uv
         uses: astral-sh/setup-uv@v7
         with:
@@ -35,21 +42,22 @@ jobs:
       - name: Install dependencies
         run: uv sync
 
-      - name: Generate podcast feed explicitly cleanly
+      - name: Rebuild the whole feed from the committed snapshot
         run: |
           mkdir -p public/rtp-podcaster
-          # Generate completely cleanly natively dismissing local/remote payloads implicitly
-          uv run rtp-podcaster --force-refresh --output p254_feed.xml
+          # Discard the published feed and rebuild purely from the snapshot. RTP's bot
+          # protection challenges Actions egress, so scraping here is not an option.
+          uv run rtp-podcaster --force-refresh --from-snapshot ${{ env.SNAPSHOT }} --output p254_feed.xml
 
       - name: Upload RSS feed artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: podcast-feed
           path: public/rtp-podcaster/p254_feed.xml
           retention-days: 30
 
       - name: Setup GitHub Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
 
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v5
@@ -65,4 +73,4 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
