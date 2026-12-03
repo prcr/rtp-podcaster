@@ -44,7 +44,7 @@ jobs:
           enable-cache: true
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v7
         with:
           python-version: "3.10"
 
@@ -62,7 +62,7 @@ jobs:
           uv run rtp-podcaster --from-snapshot ${{ env.SNAPSHOT }} --output p254_feed.xml
 
       - name: Upload RSS feed artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: podcast-feed
           path: public/rtp-podcaster/p254_feed.xml
@@ -85,4 +85,4 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
