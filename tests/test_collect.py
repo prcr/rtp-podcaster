@@ -17,7 +17,7 @@ from rtp_podcaster.collect import (
     read_snapshot_at,
 )
 from rtp_podcaster.extractor import BotChallengeError, Episode
-from rtp_podcaster.snapshot import SNAPSHOT_SCHEMA
+from rtp_podcaster.snapshot import SNAPSHOT_SCHEMA, episode_to_dict
 
 logger = logging.getLogger("test")
 
@@ -56,18 +56,18 @@ def _extractor(mock_class, listed, show=("Alta Tensão", "https://i/x.png"), met
     return extractor
 
 
+def _snapshot_doc(*episodes):
+    """Build a snapshot document holding the given episodes."""
+    return {
+        "schema": SNAPSHOT_SCHEMA,
+        "show_name": "Alta Tensão",
+        "episodes": [episode_to_dict(ep) for ep in episodes],
+    }
+
+
 def _snapshot_json(*episodes):
-    """Render a snapshot document holding the given episodes."""
-    return json.dumps(
-        {
-            "schema": SNAPSHOT_SCHEMA,
-            "show_name": "Alta Tensão",
-            "episodes": [
-                {"url": ep.url, "guid": ep.guid, "title": ep.title, "mp3_url": ep.mp3_url}
-                for ep in episodes
-            ],
-        }
-    )
+    """Render a snapshot document as the JSON stored on the data branch."""
+    return json.dumps(_snapshot_doc(*episodes))
 
 
 def test_merge_episodes_puts_listed_first_and_dedupes():
@@ -110,12 +110,12 @@ def test_read_snapshot_at_returns_none_when_file_absent():
         assert read_snapshot_at(logger, "abc123", "p254_episodes.json") is None
 
 
-def test_read_snapshot_at_parses_episodes():
-    """Verify the snapshot is read straight out of the commit."""
+def test_read_snapshot_at_returns_the_document():
+    """Verify the snapshot document is read straight out of the commit."""
     with patch("rtp_podcaster.collect.git", return_value=_snapshot_json(_episode(1))):
-        episodes = read_snapshot_at(logger, "abc123", "p254_episodes.json")
+        data = read_snapshot_at(logger, "abc123", "p254_episodes.json")
 
-    assert [ep.title for ep in episodes] == ["Episode 1"]
+    assert [ep["title"] for ep in data["episodes"]] == ["Episode 1"]
 
 
 def test_commit_snapshot_builds_orphan_commit_when_branch_is_new():
@@ -200,7 +200,7 @@ def test_collect_only_fetches_unknown_episodes(
     mock_extractor_class, _fetch, mock_read, mock_commit
 ):
     """Verify episodes already on the data branch are not fetched again."""
-    mock_read.return_value = [_episode(1)]
+    mock_read.return_value = _snapshot_doc(_episode(1))
     extractor = _extractor(mock_extractor_class, [_episode(2, mp3=False), _episode(1, mp3=False)])
 
     assert collect(logger, _args(push=True, no_trigger=True)) == 0
@@ -220,7 +220,7 @@ def test_collect_makes_no_commit_when_nothing_is_new(
     mock_extractor_class, _fetch, mock_read, mock_commit, mock_trigger
 ):
     """Verify an unchanged run neither commits nor triggers a publish."""
-    mock_read.return_value = [_episode(1)]
+    mock_read.return_value = _snapshot_doc(_episode(1))
     _extractor(mock_extractor_class, [_episode(1, mp3=False)])
 
     assert collect(logger, _args(push=True)) == 0
@@ -313,3 +313,45 @@ def test_collect_propagates_bot_challenge(mock_extractor_class, _fetch):
 
     with pytest.raises(BotChallengeError):
         collect(logger, _args(push=True))
+
+
+@patch("rtp_podcaster.collect.commit_snapshot")
+@patch("rtp_podcaster.collect.read_snapshot_at")
+@patch("rtp_podcaster.collect.fetch_data_branch", return_value="parent1")
+@patch("rtp_podcaster.collect.RTPPlayExtractor")
+def test_force_refresh_keeps_episodes_the_listing_no_longer_shows(
+    mock_extractor_class, _fetch, mock_read, mock_commit
+):
+    """Verify --force-refresh refreshes the listing without discarding older episodes."""
+    # The snapshot is the only record of anything older than the 12 the listing offers
+    archive = [_episode(n) for n in range(20)]
+    mock_read.return_value = _snapshot_doc(*archive)
+    _extractor(mock_extractor_class, [_episode(n, mp3=False) for n in range(5)])
+
+    assert collect(logger, _args(push=True, no_trigger=True, force_refresh=True)) == 0
+
+    content = json.loads(mock_commit.call_args[0][4])
+    assert content["episode_count"] == 20, "the archive must survive a forced refresh"
+    # The listed episodes were re-fetched even though they were already known
+    assert mock_extractor_class.return_value.extract_episode_metadata.call_count == 5
+
+
+@patch("rtp_podcaster.collect.commit_snapshot")
+@patch("rtp_podcaster.collect.read_snapshot_at")
+@patch("rtp_podcaster.collect.fetch_data_branch", return_value="parent1")
+@patch("rtp_podcaster.collect.RTPPlayExtractor")
+def test_force_refresh_commits_nothing_when_content_is_identical(
+    mock_extractor_class, _fetch, mock_read, mock_commit
+):
+    """Verify a forced refresh that changes nothing produces no commit."""
+    known = [_episode(1)]
+    mock_read.return_value = _snapshot_doc(*known)
+    _extractor(
+        mock_extractor_class,
+        [_episode(1, mp3=False)],
+        metadata=lambda url: (_episode(1).mp3_url, _episode(1).description),
+    )
+
+    assert collect(logger, _args(push=True, force_refresh=True)) == 0
+
+    mock_commit.assert_not_called()

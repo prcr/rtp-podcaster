@@ -272,6 +272,8 @@ def test_fail_survives_a_malformed_message(capsys, monkeypatch):
     assert exc.value.code == 1
     # The annotation falls back to the unrendered message instead of raising
     assert "Aborting at 100%25 after %25s" in capsys.readouterr().out
+
+
 @patch("rtp_podcaster.__main__.RTPPlayExtractor")
 def test_main_from_snapshot_builds_feed_without_network(mock_extractor_class, tmp_path, capsys):
     """Verify snapshot mode builds the feed and never constructs an extractor."""

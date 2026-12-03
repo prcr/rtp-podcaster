@@ -114,10 +114,14 @@ def run(logger: logging.Logger) -> None:
     # Enforce a flat filename structure inside the target directory
     args.output = os.path.join(out_dir, os.path.basename(out_file))
 
+    extractor: Optional[RTPPlayExtractor] = None
     if args.from_snapshot:
         show_name, image_url, all_episodes = load_from_snapshot(logger, args.from_snapshot)
     else:
-        show_name, image_url, all_episodes = scrape_from_rtp(logger, show_url, args.max_episodes)
+        # One extractor, so one session is reused for the show page, the listing and the
+        # episode pages, keeping connection reuse and the cookies RTP sets along the way
+        extractor = RTPPlayExtractor(show_url=show_url)
+        show_name, image_url, all_episodes = scrape_from_rtp(logger, extractor, args.max_episodes)
 
     generator = RSSGenerator(show_url=show_url, show_name=show_name)
 
@@ -152,9 +156,9 @@ def run(logger: logging.Logger) -> None:
 
     logger.info("Processing %d new episodes...", len(new_episodes))
 
-    if not args.from_snapshot:
+    if extractor is not None:
         # A snapshot already carries MP3 URLs and descriptions, so there is nothing to fetch
-        fetch_new_episode_metadata(logger, new_episodes, show_url)
+        fetch_new_episode_metadata(logger, new_episodes, extractor)
 
     # Episodes without an MP3 URL cannot be published, so drop them explicitly here rather
     # than letting the generator skip them silently further down
@@ -214,10 +218,10 @@ def load_from_snapshot(
 
 
 def scrape_from_rtp(
-    logger: logging.Logger, show_url: str, max_episodes: int
+    logger: logging.Logger, extractor: RTPPlayExtractor, max_episodes: int
 ) -> tuple[str, Optional[str], list[Episode]]:
     """Scrape show metadata and the episode listing directly from rtp.pt."""
-    extractor = RTPPlayExtractor(show_url=show_url)
+    show_url = extractor.show_url
 
     logger.info("Fetching show metadata...")
     show_name, image_url = extractor.get_show_metadata()
@@ -247,11 +251,9 @@ def scrape_from_rtp(
 
 
 def fetch_new_episode_metadata(
-    logger: logging.Logger, new_episodes: list[Episode], show_url: str
+    logger: logging.Logger, new_episodes: list[Episode], extractor: RTPPlayExtractor
 ) -> None:
     """Fetch MP3 URL and description for each new episode, reporting every failure."""
-    extractor = RTPPlayExtractor(show_url=show_url)
-
     # Process episodes in parallel to speed up metadata extraction
     # Using 4 workers to balance speed and server respect
     with ThreadPoolExecutor(max_workers=4) as executor:
@@ -287,8 +289,9 @@ def main() -> None:
         logger.error("%s", exc)
         annotate_workflow_error(str(exc))
         logger.error(
-            "Build the feed from a committed snapshot instead: "
-            "rtp-podcaster --from-snapshot data/p<program_id>_episodes.json"
+            "Build the feed from the snapshot on the episodes branch instead, the way the "
+            "publish workflow does: rtp-podcaster --from-snapshot <path to "
+            "p<program_id>_episodes.json>"
         )
         sys.exit(1)
     except Exception as exc:

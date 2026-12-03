@@ -19,7 +19,7 @@ import subprocess
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Optional
+from typing import Any, Optional
 
 from rtp_podcaster.extractor import (
     BotChallengeError,
@@ -156,14 +156,14 @@ def fetch_data_branch(logger: logging.Logger, remote: str, branch: str) -> Optio
     return git(logger, "rev-parse", "FETCH_HEAD")
 
 
-def read_snapshot_at(logger: logging.Logger, commit: str, path: str) -> Optional[list[Episode]]:
-    """Read the snapshot stored at `path` in `commit`, or None when it is not there."""
+def read_snapshot_at(logger: logging.Logger, commit: str, path: str) -> Optional[dict[str, Any]]:
+    """Read the snapshot document stored at `path` in `commit`, or None if not there."""
     try:
         raw = git(logger, "show", f"{commit}:{path}")
     except RuntimeError:
         logger.info("No snapshot at %s in the data branch yet; starting a new one.", path)
         return None
-    return snapshot_episodes(parse_snapshot(raw, f"{commit[:8]}:{path}"))
+    return parse_snapshot(raw, f"{commit[:8]}:{path}")
 
 
 def commit_snapshot(
@@ -207,6 +207,7 @@ def commit_snapshot(
 
 def gh_workflow_run(logger: logging.Logger, workflow: str, ref: str) -> None:
     """Ask GitHub to run the publish workflow."""
+    logger.debug("Running: gh workflow run %s --ref %s", workflow, ref)
     result = subprocess.run(
         ["gh", "workflow", "run", workflow, "--ref", ref],
         capture_output=True,
@@ -273,16 +274,19 @@ def collect(logger: logging.Logger, args: argparse.Namespace) -> int:
     logger.info("Reading the snapshot from %s/%s...", args.remote, args.data_branch)
     parent = fetch_data_branch(logger, args.remote, args.data_branch)
 
+    previous: Optional[dict[str, Any]] = None
     known: list[Episode] = []
-    if parent and not args.force_refresh:
+    if parent:
+        # Always read the snapshot, including under --force-refresh: it is the only record
+        # of episodes the listing no longer shows, and dropping it would shrink the feed.
         try:
-            known = read_snapshot_at(logger, parent, snapshot_path) or []
+            previous = read_snapshot_at(logger, parent, snapshot_path)
         except SnapshotError as exc:
             logger.error("%s", exc)
             return 1
-        logger.info("Snapshot holds %d episodes.", len(known))
-    elif args.force_refresh:
-        logger.info("Flag --force-refresh active: re-fetching every listed episode.")
+        if previous:
+            known = snapshot_episodes(previous)
+            logger.info("Snapshot holds %d episodes.", len(known))
 
     extractor = RTPPlayExtractor(show_url=args.show_url)
 
@@ -312,8 +316,14 @@ def collect(logger: logging.Logger, args: argparse.Namespace) -> int:
         )
         return 1
 
-    known_guids = {ep.guid for ep in known}
-    to_fetch = [ep for ep in listed if ep.guid not in known_guids]
+    if args.force_refresh:
+        # Refresh the metadata of everything on offer, while keeping the older episodes
+        # the listing no longer carries
+        logger.info("Flag --force-refresh active: re-fetching every listed episode.")
+        to_fetch = list(listed)
+    else:
+        known_guids = {ep.guid for ep in known}
+        to_fetch = [ep for ep in listed if ep.guid not in known_guids]
 
     if to_fetch:
         logger.info("Fetching metadata for %d episode(s) not yet in the snapshot...", len(to_fetch))
@@ -349,9 +359,9 @@ def collect(logger: logging.Logger, args: argparse.Namespace) -> int:
         write_snapshot(args.out, data)
         logger.info("Wrote a local copy to %s.", args.out)
 
-    if not usable:
-        # generated_at changes every run, so comparing the whole document would make an
-        # unchanged run look like a change and produce an empty commit
+    # generated_at changes every run, so compare the episode payload rather than the whole
+    # document, or every run would look like a change and produce an empty commit
+    if previous is not None and previous.get("episodes") == data["episodes"]:
         logger.info("Snapshot already up to date with %d episodes. Nothing to do.", len(merged))
         return 0
 

@@ -38,7 +38,8 @@ rtp-collect --push
 
 The `episodes` branch holds nothing but `p254_episodes.json` at its root. The collector
 writes to it with git plumbing against a temporary index, so it never touches your
-working tree or checked-out branch — safe to run from cron on a machine you also use.
+working tree, your index or your checked-out branch — safe to run from cron on a machine
+you also use, whatever branch you happen to have checked out.
 
 Why the collector triggers the workflow rather than the push doing it: Actions reads
 workflow files from the ref that was pushed, so a push to a data-only branch cannot
@@ -130,7 +131,7 @@ ERROR: Run this from a machine on an ordinary ISP connection. ...
 - `--show-url`: Full URL of the RTP Play show page (default: `https://www.rtp.pt/play/p254/alta-tensao`).
 - `--snapshot-path`: Path within the data branch (default: `p<program_id>_episodes.json`).
 - `--max-episodes`: Maximum episodes to keep in the snapshot (default: `128`).
-- `--force-refresh`: Re-fetch every listed episode instead of only the unknown ones.
+- `--force-refresh`: Re-fetch metadata for every listed episode instead of only the unknown ones. The existing snapshot is still read, so episodes the listing no longer carries are kept.
 - `--push`: Commit to the data branch and trigger the publish workflow.
 - `--no-trigger`: Push, but do not ask the workflow to run.
 - `--out`: Also write the snapshot to a local file, for inspection.
