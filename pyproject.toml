@@ -13,6 +13,7 @@ dependencies = [
 
 [project.scripts]
 rtp-podcaster = "rtp_podcaster.__main__:main"
+rtp-collect = "rtp_podcaster.collect:main"
 
 [dependency-groups]
 dev = [
