@@ -2,13 +2,25 @@
 
 import pytest
 
-from rtp_podcaster.extractor import RTPPlayExtractor, parse_rtp_date
+from rtp_podcaster.extractor import BotChallengeError, RTPPlayExtractor, parse_rtp_date
+
+
+def skip_if_bot_challenged(extractor: RTPPlayExtractor) -> None:
+    """Skip when RTP's edge answers with a bot challenge rather than the real page."""
+    try:
+        extractor.fetch(extractor.show_url)
+    except BotChallengeError as exc:
+        pytest.skip(f"{exc} Run the live suite from an ordinary connection to check the real DOM.")
 
 
 @pytest.mark.live
 def test_live_episode_extraction():
     """Verify live extraction successfully navigates RTP ecosystem natively."""
     extractor = RTPPlayExtractor(show_url="https://www.rtp.pt/play/p254/alta-tensao")
+
+    # Only the challenge is skipped: a page that arrives but no longer parses still fails,
+    # which is the drift this test exists to catch.
+    skip_if_bot_challenged(extractor)
     # Target heavily minimized page bounds limiting remote requests securely
     episodes = extractor.get_episode_list(max_episodes=2)
 
