@@ -61,7 +61,7 @@ def test_main_no_new_episodes(mock_extractor_class, mock_generator_class):
         mock_ext_instance.get_episode_list.assert_called_once_with(max_episodes=128)
         # Verify execution terminates gracefully before executing structural maps
         mock_gen_instance.create_or_update_feed.assert_not_called()
-        mock_ext_instance.extract_mp3_url.assert_not_called()
+        mock_ext_instance.extract_episode_metadata.assert_not_called()
 
 
 @patch("rtp_podcaster.__main__.RSSGenerator")
