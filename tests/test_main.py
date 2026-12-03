@@ -58,3 +58,53 @@ def test_main_no_new_episodes(mock_extractor_class, mock_generator_class):
         # Verify execution terminates gracefully before executing structural maps
         mock_gen_instance.create_or_update_feed.assert_not_called()
         mock_ext_instance.extract_mp3_url.assert_not_called()
+
+
+@patch("rtp_podcaster.__main__.RSSGenerator")
+@patch("rtp_podcaster.__main__.RTPPlayExtractor")
+def test_main_missing_show_name_fails(mock_extractor_class, mock_generator_class):
+    """Verify a show page without an og:title aborts the run with a non-zero exit code."""
+    test_args = ["rtp-podcaster"]
+    with patch.object(sys, "argv", test_args):
+        mock_ext_instance = MagicMock()
+        mock_gen_instance = MagicMock()
+
+        mock_extractor_class.return_value = mock_ext_instance
+        mock_generator_class.return_value = mock_gen_instance
+
+        # Simulate a show page that did not parse: no og:title and no og:image
+        mock_ext_instance.get_show_metadata.return_value = (None, None)
+
+        with pytest.raises(SystemExit) as exc:
+            main()
+
+        # A failed scrape must fail the run so CI surfaces it
+        assert exc.value.code == 1
+
+        # Nothing downstream should run, and the existing feed must be left untouched
+        mock_ext_instance.get_episode_list.assert_not_called()
+        mock_gen_instance.create_or_update_feed.assert_not_called()
+
+
+@patch("rtp_podcaster.__main__.RSSGenerator")
+@patch("rtp_podcaster.__main__.RTPPlayExtractor")
+def test_main_missing_show_image_only_warns(mock_extractor_class, mock_generator_class):
+    """Verify a missing og:image alone stays non-fatal and the run proceeds."""
+    test_args = ["rtp-podcaster"]
+    with patch.object(sys, "argv", test_args):
+        mock_ext_instance = MagicMock()
+        mock_gen_instance = MagicMock()
+
+        mock_extractor_class.return_value = mock_ext_instance
+        mock_generator_class.return_value = mock_gen_instance
+
+        mock_ext_instance.get_show_metadata.return_value = ("Alta Tensão", None)
+        mock_ext_instance.get_episode_list.return_value = []
+        mock_gen_instance.get_existing_guids.return_value = set()
+
+        with pytest.raises(SystemExit) as exc:
+            main()
+
+        # Reaches the normal "no new episodes" exit rather than aborting early
+        assert exc.value.code == 0
+        mock_ext_instance.get_episode_list.assert_called_once_with(max_episodes=128)

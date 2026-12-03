@@ -78,10 +78,19 @@ def main() -> None:
 
     logger.info("Fetching show metadata...")
     show_name, image_url = extractor.get_show_metadata()
-    if show_name:
-        logger.info("Found show name: %s", show_name)
-    else:
-        logger.warning("Could not find show name, using default.")
+    if not show_name:
+        # A show page without an og:title means we did not get the real page: either the
+        # markup changed or RTP served a stripped variant (empty or geo-restricted edge
+        # response). Both are scrape failures, so fail loudly instead of publishing a
+        # feed built from an unparsed page.
+        logger.error(
+            "Could not find show name in the og:title meta tag of %s. "
+            "The show page did not parse as expected, so aborting without touching the feed.",
+            show_url,
+        )
+        sys.exit(1)
+
+    logger.info("Found show name: %s", show_name)
     if image_url:
         logger.info("Found show image: %s", image_url)
     else:
