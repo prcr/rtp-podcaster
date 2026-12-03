@@ -118,7 +118,6 @@ class RSSGenerator:
                 "guid": ep.guid,
                 "enclosure_url": ep.mp3_url,
                 "pubDate": ep.pub_date or datetime.now(timezone.utc),
-                "image_url": image_url,
             }
             for ep in new_episodes
             if ep.mp3_url
@@ -158,8 +157,11 @@ class RSSGenerator:
             # Explicit extension tag integrations
             fe.enclosure(edata["enclosure_url"], "0", "audio/mpeg")
 
-            if edata.get("image_url"):
-                fe.podcast.itunes_image(edata["image_url"])
+            # Applied to every entry, not just the new ones: entries read back from the
+            # feed carry no artwork of their own, so setting it per episode left the
+            # published feed with itunes:image on only the handful added by the last run.
+            if image_url:
+                fe.podcast.itunes_image(image_url)
 
             if edata.get("pubDate"):
                 try:

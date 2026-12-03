@@ -259,3 +259,21 @@ def test_entries_are_not_duplicated_by_guid():
 
         body = pathlib.Path(feed).read_text(encoding="utf-8")
         assert body.count("<item>") == 1
+
+
+def test_itunes_image_is_set_on_every_entry():
+    """Verify artwork lands on historical entries too, not only the newly added ones."""
+    with tempfile.TemporaryDirectory() as tmp:
+        feed = os.path.join(tmp, "feed.xml")
+        gen = RSSGenerator(show_url=SHOW_URL, show_name="Alta Tensão")
+        image = "https://cdn-images.rtp.pt/show.png"
+
+        # First run publishes one episode, second run adds another on top
+        gen.create_or_update_feed([_ep(1)], feed, image_url=image)
+        gen.create_or_update_feed([_ep(2)], feed, image_url=image)
+
+        body = pathlib.Path(feed).read_text(encoding="utf-8")
+        assert body.count("<item>") == 2
+        # Entries read back from the feed carry no artwork of their own, so this used to
+        # tag only the episode added by the most recent run
+        assert body.count("itunes:image") == 2
