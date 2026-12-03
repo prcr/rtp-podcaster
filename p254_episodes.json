@@ -1,12 +1,21 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-03T18:07:23+00:00",
+  "generated_at": "2026-12-03T18:32:59+00:00",
   "show_url": "https://www.rtp.pt/play/p254/alta-tensao",
   "program_id": 254,
   "show_name": "Alta Tensão",
   "image_url": "https://cdn-images.rtp.pt/EPG/radio/imagens/1068_13597_40984.png",
-  "episode_count": 127,
+  "episode_count": 128,
   "episodes": [
+    {
+      "guid": "https://www.rtp.pt/play/p254/e970488/alta-tensao",
+      "url": "https://www.rtp.pt/play/p254/e970488/alta-tensao",
+      "title": "Gwydion, Mastodon, The Headless Ghost.",
+      "date_str": "03 dez. 2026",
+      "pub_date": "2026-12-03T00:00:00+00:00",
+      "mp3_url": "https://cdn-ondemand.rtp.pt/nas2.share/wavrss/at3/2611/ATNET5F03Dezembro2026Gwid_611921-1068-2611262319.mp3",
+      "description": "Gwydion, Mastodon, Monolord, The Headless Ghost, Iron Kingdom, Armory, Moontowers, Steelball, Necropia."
+    },
     {
       "guid": "https://www.rtp.pt/play/p254/e970486/alta-tensao",
       "url": "https://www.rtp.pt/play/p254/e970486/alta-tensao",
