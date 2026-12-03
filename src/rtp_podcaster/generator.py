@@ -120,6 +120,11 @@ class RSSGenerator:
         # Pipe combined datasets securely backward tracking mapping values gracefully
         for edata in reversed(all_entries_data):
             if not edata.get("enclosure_url"):
+                # An entry with no audio is dropped from the feed, so say which one
+                logger.warning(
+                    "Dropping feed entry without an audio enclosure: %s",
+                    edata.get("guid") or edata.get("title") or "<unknown>",
+                )
                 continue
 
             fe = fg.add_entry()

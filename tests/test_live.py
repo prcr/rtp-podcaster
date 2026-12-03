@@ -5,10 +5,31 @@ import pytest
 from rtp_podcaster.extractor import RTPPlayExtractor, parse_rtp_date
 
 
+# Fastly Bot Management answers requests it does not trust with a small JavaScript
+# interstitial instead of the page, using HTTP 200 and these markers.
+BOT_CHALLENGE_MARKERS = ("Client Challenge", "/_fs-ch-")
+
+
+def skip_if_bot_challenged(extractor: RTPPlayExtractor) -> None:
+    """Skip when RTP's edge answers with a bot challenge rather than the real page."""
+    html = extractor.fetch(extractor.show_url)
+    if any(marker in html for marker in BOT_CHALLENGE_MARKERS):
+        pytest.skip(
+            "RTP's edge served its bot-detection challenge instead of the show page, so "
+            "live extraction cannot be exercised from this network. Datacenter egress "
+            "(GitHub-hosted runners included) is challenged; run the live suite from an "
+            "ordinary connection to check the real DOM."
+        )
+
+
 @pytest.mark.live
 def test_live_episode_extraction():
     """Verify live extraction successfully navigates RTP ecosystem natively."""
     extractor = RTPPlayExtractor(show_url="https://www.rtp.pt/play/p254/alta-tensao")
+
+    # Only the challenge is skipped: a page that arrives but no longer parses still fails,
+    # which is the drift this test exists to catch.
+    skip_if_bot_challenged(extractor)
     # Target heavily minimized page bounds limiting remote requests securely
     episodes = extractor.get_episode_list(max_episodes=2)
 
