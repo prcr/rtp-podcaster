@@ -1,12 +1,13 @@
 """Tests for the main module and CLI endpoints."""
 
+import logging
 import sys
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from rtp_podcaster.extractor import Episode
-from rtp_podcaster.__main__ import annotate_workflow_error, main, parse_args
+from rtp_podcaster.__main__ import annotate_workflow_error, fail, main, parse_args
 
 
 def test_parse_args():
@@ -243,3 +244,30 @@ def test_annotate_workflow_error_only_inside_actions(capsys, monkeypatch):
     annotate_workflow_error("line one\nline two")
     # Workflow commands are single-line, so the newline has to be escaped
     assert capsys.readouterr().out == "::error::line one%0Aline two\n"
+
+
+def test_annotate_workflow_error_escapes_percent(capsys, monkeypatch):
+    """Verify a literal % is encoded, since GitHub reads percent escapes in annotations."""
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+
+    annotate_workflow_error("https://host/alta%20tensao failed")
+
+    # %25 for the literal %, and the escape itself must not be re-escaped
+    assert capsys.readouterr().out == "::error::https://host/alta%2520tensao failed\n"
+
+
+def test_fail_survives_a_malformed_message(capsys, monkeypatch):
+    """Verify a format slip in the message cannot stop the failure being reported."""
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    # logging tolerates a bad format string in production (it prints its own error and
+    # carries on) but re-raises under pytest, so match the production behaviour here
+    monkeypatch.setattr(logging, "raiseExceptions", False)
+    logger = logging.getLogger("test_fail")
+
+    # "100% after %s" has a stray % that str.% cannot render against the supplied args
+    with pytest.raises(SystemExit) as exc:
+        fail(logger, "Aborting at 100% after %s", "the listing")
+
+    assert exc.value.code == 1
+    # The annotation falls back to the unrendered message instead of raising
+    assert "Aborting at 100%25 after %25s" in capsys.readouterr().out

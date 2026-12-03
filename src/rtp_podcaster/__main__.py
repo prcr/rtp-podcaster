@@ -49,16 +49,25 @@ def annotate_workflow_error(message: str) -> None:
     if os.environ.get("GITHUB_ACTIONS") != "true":
         return
 
-    # Workflow commands have to be a single line, so fold newlines into the escape GitHub
-    # expects. The unfolded message is already in the step output via the logger.
-    single_line = message.replace("\r", "").replace("\n", "%0A")
-    print(f"::error::{single_line}", flush=True)
+    # Workflow commands are a single line and read percent escapes, so a literal % (an
+    # already-encoded URL, say) or a newline has to be encoded or GitHub mangles the
+    # annotation. % goes first, or the escapes introduced below get escaped in turn.
+    encoded = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    print(f"::error::{encoded}", flush=True)
 
 
 def fail(logger: logging.Logger, message: str, *args: object) -> NoReturn:
     """Report a fatal failure in the console and abort with a non-zero exit code."""
     logger.error(message, *args)
-    annotate_workflow_error(message % args if args else message)
+
+    try:
+        rendered = message % args if args else message
+    except (TypeError, ValueError):
+        # logging tolerates a malformed format string, but % does not. Never let a slip
+        # in the message raise from here and replace the failure being reported.
+        rendered = message
+
+    annotate_workflow_error(rendered)
     sys.exit(1)
 
 
