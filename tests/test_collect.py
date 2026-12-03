@@ -93,15 +93,30 @@ def test_git_error_includes_stderr():
 
 
 def test_fetch_data_branch_returns_none_when_absent():
-    """Verify a missing data branch is reported as absent rather than fatal."""
-    with patch("rtp_podcaster.collect.git", side_effect=RuntimeError("couldn't find remote ref")):
+    """Verify a ref that is genuinely not there is reported as absent rather than fatal."""
+    with patch("rtp_podcaster.collect.git_probe", return_value=(2, "")):
         assert fetch_data_branch(logger, "origin", "episodes") is None
+
+
+def test_fetch_data_branch_raises_when_remote_is_unreachable():
+    """Verify an auth or network failure is not mistaken for a brand-new branch.
+
+    Mistaking it would make the run rebuild the snapshot from scratch and then fail the
+    push as a non-fast-forward, having re-scraped every listed episode for nothing.
+    """
+    with patch(
+        "rtp_podcaster.collect.git_probe",
+        return_value=(128, "git@github.com: Permission denied (publickey)."),
+    ):
+        with pytest.raises(RuntimeError, match="Could not reach origin"):
+            fetch_data_branch(logger, "origin", "episodes")
 
 
 def test_fetch_data_branch_returns_sha():
     """Verify an existing data branch yields its commit SHA."""
-    with patch("rtp_podcaster.collect.git", side_effect=["", "abc123"]):
-        assert fetch_data_branch(logger, "origin", "episodes") == "abc123"
+    with patch("rtp_podcaster.collect.git_probe", return_value=(0, "")):
+        with patch("rtp_podcaster.collect.git", side_effect=["", "abc123"]):
+            assert fetch_data_branch(logger, "origin", "episodes") == "abc123"
 
 
 def test_read_snapshot_at_returns_none_when_file_absent():
