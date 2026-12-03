@@ -245,3 +245,17 @@ def test_read_existing_entries_on_missing_and_broken_feeds():
         broken = os.path.join(tmp, "broken.xml")
         pathlib.Path(broken).write_text("<rss><channel><item", encoding="utf-8")
         assert gen.read_existing_entries(broken) == []
+
+
+def test_entries_are_not_duplicated_by_guid():
+    """Verify re-publishing an episode already in the feed does not duplicate it."""
+    with tempfile.TemporaryDirectory() as tmp:
+        feed = os.path.join(tmp, "feed.xml")
+        gen = RSSGenerator(show_url=SHOW_URL, show_name="Alta Tensão")
+
+        gen.create_or_update_feed([_ep(1)], feed)
+        # The same episode offered again, as an unfiltered caller would
+        gen.create_or_update_feed([_ep(1)], feed)
+
+        body = pathlib.Path(feed).read_text(encoding="utf-8")
+        assert body.count("<item>") == 1

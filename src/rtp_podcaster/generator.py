@@ -103,29 +103,38 @@ class RSSGenerator:
         if image_url:
             fg.image(image_url)
 
-        all_entries_data: list[dict[str, Any]] = []
-
-        # Read historical episodes first
+        history: list[dict[str, Any]] = []
         if not force_refresh:
             if existing_entries is None:
                 existing_entries = self.read_existing_entries(existing_feed_path)
-            all_entries_data.extend(existing_entries)
+            history = existing_entries
 
-        # Add new episodes sequentially
-        for idx, ep in enumerate(new_episodes):
-            if ep.mp3_url:
-                all_entries_data.insert(
-                    idx,
-                    {
-                        "title": ep.title,
-                        "description": ep.description or "",
-                        "link": ep.url,
-                        "guid": ep.guid,
-                        "enclosure_url": ep.mp3_url,
-                        "pubDate": ep.pub_date or datetime.now(timezone.utc),
-                        "image_url": image_url,
-                    },
-                )
+        # New episodes are newer than anything published, so they go in front
+        incoming: list[dict[str, Any]] = [
+            {
+                "title": ep.title,
+                "description": ep.description or "",
+                "link": ep.url,
+                "guid": ep.guid,
+                "enclosure_url": ep.mp3_url,
+                "pubDate": ep.pub_date or datetime.now(timezone.utc),
+                "image_url": image_url,
+            }
+            for ep in new_episodes
+            if ep.mp3_url
+        ]
+
+        # Deduplicate by GUID, so a caller that did not filter against the feed cannot
+        # produce a feed carrying the same episode twice
+        all_entries_data: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for edata in [*incoming, *history]:
+            guid = str(edata.get("guid") or "")
+            if guid:
+                if guid in seen:
+                    continue
+                seen.add(guid)
+            all_entries_data.append(edata)
 
         # Apply maximum historic limitation logic natively
         all_entries_data = all_entries_data[:max_episodes]
