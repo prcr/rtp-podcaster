@@ -1,15 +1,21 @@
 name: Publish podcast feed
 
 on:
+  # RTP's bot protection challenges datacenter egress, so this workflow cannot scrape
+  # rtp.pt. It republishes whenever the committed snapshot changes, which is what
+  # `rtp-collect --push` does from a machine on an ordinary connection.
   push:
     branches: ["main"]
-  schedule:
-    - cron: "45 5 * * *"
+    paths:
+      - "data/**"
+      - "src/**"
+      - ".github/workflows/publish.yml"
   workflow_dispatch:
 
 env:
   # The live URL of the published feed. Used to fetch history during generation.
   LIVE_FEED_URL: "https://dev.diffraction.pt/rtp-podcaster/p254_feed.xml"
+  SNAPSHOT: "data/p254_episodes.json"
 
 permissions:
   contents: read
@@ -44,10 +50,10 @@ jobs:
           mkdir -p public/rtp-podcaster
           curl -f -s -o public/rtp-podcaster/p254_feed.xml ${{ env.LIVE_FEED_URL }} || echo "No previous feed found, starting fresh."
 
-      - name: Generate podcast feed
+      - name: Generate podcast feed from the committed snapshot
         run: |
           mkdir -p public/rtp-podcaster
-          uv run rtp-podcaster --output p254_feed.xml
+          uv run rtp-podcaster --from-snapshot ${{ env.SNAPSHOT }} --output p254_feed.xml
 
       - name: Upload RSS feed artifact
         uses: actions/upload-artifact@v4

@@ -6,6 +6,7 @@ on:
 env:
   # The live URL of the published feed. Used to maintain structure parameters natively.
   LIVE_FEED_URL: "https://dev.diffraction.pt/rtp-podcaster/p254_feed.xml"
+  SNAPSHOT: "data/p254_episodes.json"
 
 permissions:
   contents: read
@@ -35,11 +36,12 @@ jobs:
       - name: Install dependencies
         run: uv sync
 
-      - name: Generate podcast feed explicitly cleanly
+      - name: Rebuild the whole feed from the committed snapshot
         run: |
           mkdir -p public/rtp-podcaster
-          # Generate completely cleanly natively dismissing local/remote payloads implicitly
-          uv run rtp-podcaster --force-refresh --output p254_feed.xml
+          # Discard the published feed and rebuild purely from the snapshot. RTP's bot
+          # protection challenges Actions egress, so scraping here is not an option.
+          uv run rtp-podcaster --force-refresh --from-snapshot ${{ env.SNAPSHOT }} --output p254_feed.xml
 
       - name: Upload RSS feed artifact
         uses: actions/upload-artifact@v4
