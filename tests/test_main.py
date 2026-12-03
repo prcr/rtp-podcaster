@@ -1,12 +1,13 @@
 """Tests for the main module and CLI endpoints."""
 
+import json
 import logging
 import sys
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from rtp_podcaster.extractor import Episode
+from rtp_podcaster.extractor import BotChallengeError, Episode
 from rtp_podcaster.__main__ import annotate_workflow_error, fail, main, parse_args
 
 
@@ -271,3 +272,78 @@ def test_fail_survives_a_malformed_message(capsys, monkeypatch):
     assert exc.value.code == 1
     # The annotation falls back to the unrendered message instead of raising
     assert "Aborting at 100%25 after %25s" in capsys.readouterr().out
+
+
+@patch("rtp_podcaster.__main__.RTPPlayExtractor")
+def test_main_from_snapshot_builds_feed_without_network(mock_extractor_class, tmp_path, capsys):
+    """Verify snapshot mode builds the feed and never constructs an extractor."""
+    snapshot = tmp_path / "p254_episodes.json"
+    snapshot.write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "generated_at": "2026-12-03T17:00:00+00:00",
+                "show_name": "Alta Tensão",
+                "image_url": "https://i/x.png",
+                "episodes": [
+                    {
+                        "url": "https://www.rtp.pt/play/p254/e1/alta-tensao",
+                        "guid": "https://www.rtp.pt/play/p254/e1/alta-tensao",
+                        "title": "Episode 1",
+                        "date_str": "02 dez. 2026",
+                        "pub_date": "2026-12-02T00:00:00+00:00",
+                        "mp3_url": "https://cdn-ondemand.rtp.pt/e1.mp3",
+                        "description": "setlist",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    out = tmp_path / "feed.xml"
+
+    test_args = ["rtp-podcaster", "--from-snapshot", str(snapshot), "--output", str(out)]
+    with (
+        patch.object(sys, "argv", test_args),
+        patch("rtp_podcaster.__main__.OUTPUT_DIR", str(tmp_path)),
+    ):
+        main()
+
+    # rtp.pt is never contacted in snapshot mode
+    mock_extractor_class.assert_not_called()
+
+    feed = (tmp_path / "feed.xml").read_text(encoding="utf-8")
+    assert "Alta Tensão" in feed
+    assert "https://cdn-ondemand.rtp.pt/e1.mp3" in feed
+
+
+@patch("rtp_podcaster.__main__.RTPPlayExtractor")
+def test_main_from_snapshot_rejects_bad_snapshot(mock_extractor_class, tmp_path):
+    """Verify an unreadable snapshot fails the run with a clear reason."""
+    snapshot = tmp_path / "broken.json"
+    snapshot.write_text("{not json", encoding="utf-8")
+
+    test_args = ["rtp-podcaster", "--from-snapshot", str(snapshot)]
+    with patch.object(sys, "argv", test_args), pytest.raises(SystemExit) as exc:
+        main()
+
+    assert exc.value.code == 1
+    mock_extractor_class.assert_not_called()
+
+
+@patch("rtp_podcaster.__main__.RTPPlayExtractor")
+def test_main_bot_challenge_reports_snapshot_alternative(mock_extractor_class, caplog):
+    """Verify a challenged scrape explains the snapshot route instead of failing opaquely."""
+    mock_ext_instance = MagicMock()
+    mock_extractor_class.return_value = mock_ext_instance
+    mock_ext_instance.get_show_metadata.side_effect = BotChallengeError(
+        "RTP answered https://www.rtp.pt/x with its bot-detection challenge."
+    )
+
+    with patch.object(sys, "argv", ["rtp-podcaster"]), caplog.at_level("ERROR"):
+        with pytest.raises(SystemExit) as exc:
+            main()
+
+    assert exc.value.code == 1
+    assert "bot-detection challenge" in caplog.text
+    assert "--from-snapshot" in caplog.text

@@ -1,15 +1,21 @@
 name: Publish podcast feed
 
 on:
+  # RTP's bot protection challenges datacenter egress, so this workflow cannot scrape
+  # rtp.pt. The snapshot is collected on an ordinary connection and committed to the
+  # episodes branch; `rtp-collect --push` triggers this workflow once it has pushed.
+  # Keeping the snapshot off main leaves main's history free of the data commits.
+  workflow_dispatch:
   push:
     branches: ["main"]
-  schedule:
-    - cron: "45 5 * * *"
-  workflow_dispatch:
+    paths:
+      - "src/**"
+      - ".github/workflows/publish.yml"
 
 env:
   # The live URL of the published feed. Used to fetch history during generation.
   LIVE_FEED_URL: "https://dev.diffraction.pt/rtp-podcaster/p254_feed.xml"
+  SNAPSHOT: "snapshot/p254_episodes.json"
 
 permissions:
   contents: read
@@ -25,6 +31,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+
+      - name: Check out the episode snapshot
+        uses: actions/checkout@v6
+        with:
+          ref: episodes
+          path: snapshot
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7
@@ -44,10 +56,10 @@ jobs:
           mkdir -p public/rtp-podcaster
           curl -f -s -o public/rtp-podcaster/p254_feed.xml ${{ env.LIVE_FEED_URL }} || echo "No previous feed found, starting fresh."
 
-      - name: Generate podcast feed
+      - name: Generate podcast feed from the committed snapshot
         run: |
           mkdir -p public/rtp-podcaster
-          uv run rtp-podcaster --output p254_feed.xml
+          uv run rtp-podcaster --from-snapshot ${{ env.SNAPSHOT }} --output p254_feed.xml
 
       - name: Upload RSS feed artifact
         uses: actions/upload-artifact@v4
