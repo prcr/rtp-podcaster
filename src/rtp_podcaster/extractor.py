@@ -14,6 +14,15 @@ from urllib3.util import Retry
 
 logger = logging.getLogger(__name__)
 
+# Fastly Bot Management answers requests it does not trust with a small JavaScript
+# interstitial instead of the page, using HTTP 200 and these markers. Requests from
+# datacenter egress are challenged; an ordinary ISP connection is served normally.
+BOT_CHALLENGE_MARKERS = ("Client Challenge", "/_fs-ch-")
+
+
+class BotChallengeError(RuntimeError):
+    """Raised when RTP answers with its bot-detection challenge instead of the page."""
+
 
 @dataclass
 class Episode:
@@ -110,10 +119,28 @@ class RTPPlayExtractor:
         """Fetch contents via internal session with robust timeout bindings."""
         resp = self.session.get(url, timeout=15)
         resp.raise_for_status()
-        return resp.text
+        body = resp.text
+
+        # The challenge comes back as HTTP 200, so raise_for_status() cannot catch it.
+        # Detect it here or every caller ends up parsing an interstitial as if it were
+        # the page and reporting an empty result instead of a blocked one.
+        if any(marker in body for marker in BOT_CHALLENGE_MARKERS):
+            raise BotChallengeError(
+                f"RTP answered {url} with its bot-detection challenge instead of the page. "
+                "This network is not served: datacenter egress is challenged, while an "
+                "ordinary ISP connection is not."
+            )
+
+        return body
 
     def get_episode_list(self, max_episodes: int = 20) -> list[Episode]:
-        """Fetch the episode listing up to the maximum indicated count."""
+        """Fetch the episode listing up to the maximum indicated count.
+
+        Only the first page is requested, which currently carries about a dozen episodes,
+        so `max_episodes` is an upper bound rather than a target: asking for 128 still
+        returns what one page holds. The snapshot accumulates older episodes across runs,
+        which is what lets the feed grow past a single page.
+        """
         list_url = f"{self.BASE_URL}/play/bg_l_ep/?listProgram={self.program_id}&page=1"
         html = self.fetch(list_url)
         soup = BeautifulSoup(html, "html.parser")
