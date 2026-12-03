@@ -134,7 +134,13 @@ class RTPPlayExtractor:
         return body
 
     def get_episode_list(self, max_episodes: int = 20) -> list[Episode]:
-        """Fetch the episode listing up to the maximum indicated count."""
+        """Fetch the episode listing up to the maximum indicated count.
+
+        Only the first page is requested, which currently carries about a dozen episodes,
+        so `max_episodes` is an upper bound rather than a target: asking for 128 still
+        returns what one page holds. The snapshot accumulates older episodes across runs,
+        which is what lets the feed grow past a single page.
+        """
         list_url = f"{self.BASE_URL}/play/bg_l_ep/?listProgram={self.program_id}&page=1"
         html = self.fetch(list_url)
         soup = BeautifulSoup(html, "html.parser")

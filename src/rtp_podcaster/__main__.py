@@ -5,7 +5,7 @@ import logging
 import os
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import NoReturn, Optional
+from typing import Any, NoReturn, Optional
 
 from rtp_podcaster.extractor import (
     BotChallengeError,
@@ -126,11 +126,14 @@ def run(logger: logging.Logger) -> None:
     generator = RSSGenerator(show_url=show_url, show_name=show_name)
 
     logger.info("Checking existing feed at %s...", args.output)
+    existing_entries: list[dict[str, Any]] = []
     if args.force_refresh:
         logger.info("Flag --force-refresh active: Rebuilding entirely from scratch.")
-        guids = set()
+        guids: set[str] = set()
     else:
-        guids = generator.get_existing_guids(args.output)
+        # Read once and reuse: the generator would otherwise parse the same file again
+        existing_entries = generator.read_existing_entries(args.output)
+        guids = generator.guids_from_entries(existing_entries)
 
     logger.info("Loaded %d known episodes.", len(guids))
 
@@ -189,6 +192,7 @@ def run(logger: logging.Logger) -> None:
         max_episodes=args.max_episodes,
         force_refresh=args.force_refresh,
         image_url=image_url,
+        existing_entries=existing_entries,
     )
 
     logger.info("Successfully generated new feed payload into %s!", args.output)

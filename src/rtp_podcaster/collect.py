@@ -326,7 +326,8 @@ def collect(logger: logging.Logger, args: argparse.Namespace) -> int:
         to_fetch = [ep for ep in listed if ep.guid not in known_guids]
 
     if to_fetch:
-        logger.info("Fetching metadata for %d episode(s) not yet in the snapshot...", len(to_fetch))
+        reason = "listed" if args.force_refresh else "not yet in the snapshot"
+        logger.info("Fetching metadata for %d episode(s) %s...", len(to_fetch), reason)
         fetch_episode_metadata(to_fetch, extractor, logger)
     else:
         logger.info("Every listed episode is already in the snapshot.")

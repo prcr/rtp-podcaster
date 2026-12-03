@@ -4,8 +4,8 @@ on:
   workflow_dispatch:
 
 env:
-  # The live URL of the published feed. Used to maintain structure parameters natively.
-  LIVE_FEED_URL: "https://dev.diffraction.pt/rtp-podcaster/p254_feed.xml"
+  # The published feed is deliberately not fetched here: this workflow rebuilds the whole
+  # feed from the snapshot, discarding whatever is live.
   SNAPSHOT: "snapshot/p254_episodes.json"
 
 permissions:

@@ -108,10 +108,12 @@ generation, which happens in CI, so `lxml` never has to be compiled there.
    real index or the checked-out branch** — which is what makes it safe to run from cron
    on a machine someone also uses.
 
-4. **`generator.py`** — `RSSGenerator` reads the existing feed file with `feedparser` to
-   collect known GUIDs, prepends new episodes, truncates to `max_episodes`, and writes RSS
-   2.0 XML via `feedgen` (with iTunes podcast extensions). Entries without an audio
-   enclosure are dropped with a warning naming them.
+4. **`generator.py`** — `RSSGenerator` reads the published feed into plain dicts
+   (`read_existing_entries`), prepends new episodes, deduplicates by GUID, truncates to
+   `max_episodes`, and writes RSS 2.0 XML via `feedgen` (with iTunes podcast extensions).
+   Entries without an audio enclosure are dropped with a warning naming them. Pass
+   `existing_entries` to reuse a feed the caller already read, which is what `__main__`
+   does so the file is parsed once per run rather than twice.
 
 5. **`__main__.py`** — parses CLI args and orchestrates the run. Episode discovery comes
    either from a snapshot (`load_from_snapshot`, no network at all) or from rtp.pt
@@ -143,7 +145,21 @@ generation, which happens in CI, so `lxml` never has to be compiled there.
   scratch; `--force-refresh` on `rtp-collect` re-fetches every *listed* episode but still
   reads the existing snapshot, since that is the only record of episodes the listing no
   longer carries — dropping it would shrink the feed.
-- **GUID identity**: episode URLs are used as GUIDs; deduplication is URL-based.
+- **GUID identity**: episode URLs are used as GUIDs; deduplication is URL-based, and the
+  generator dedupes again so an unfiltered caller cannot publish the same episode twice.
+- **One listing page**: `get_episode_list` requests only `page=1`, which carries about a
+  dozen episodes, so `--max-episodes` is an upper bound on *retention*, not a discovery
+  depth — asking for 128 still returns one page. The snapshot accumulates older episodes
+  across runs, which is what lets the feed grow past a single page. Rebuilding from
+  scratch by scraping therefore cannot recover more than one page; rebuild from the
+  snapshot instead.
+- **Per-episode artwork is applied to every entry.** Entries read back from the feed carry
+  no artwork of their own, so setting `itunes:image` only on newly added episodes left the
+  published feed tagged on just the handful from the most recent run. It is now set on
+  every entry, and an existing feed heals on the next full rebuild, not on an incremental
+  run (which exits before rewriting when there is nothing new).
+- **Enclosure length is published as `0`.** RSS wants a length, and measuring it would
+  mean a HEAD request per episode against a host that challenges automated traffic.
 - **Live vs. unit tests**: tests needing network access are marked `@pytest.mark.live` and
   excluded from CI's standard run (`-m "not live"`). The live suite **skips** when it
   detects the bot challenge, since it cannot exercise the DOM on a network that is never

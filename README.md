@@ -130,7 +130,9 @@ ERROR: Run this from a machine on an ordinary ISP connection. ...
 
 - `--show-url`: Full URL of the RTP Play show page (default: `https://www.rtp.pt/play/p254/alta-tensao`).
 - `--snapshot-path`: Path within the data branch (default: `p<program_id>_episodes.json`).
-- `--max-episodes`: Maximum episodes to keep in the snapshot (default: `128`).
+- `--max-episodes`: Maximum episodes to keep in the snapshot (default: `128`). RTP serves
+  only one listing page (about a dozen episodes), so this caps retention rather than how
+  far back a single run can see; the snapshot grows past one page by accumulating.
 - `--force-refresh`: Re-fetch metadata for every listed episode instead of only the unknown ones. The existing snapshot is still read, so episodes the listing no longer carries are kept.
 - `--push`: Commit to the data branch and trigger the publish workflow.
 - `--no-trigger`: Push, but do not ask the workflow to run.
@@ -161,6 +163,7 @@ You can override the default behavior using command-line arguments:
 - `--output`: Define the filename for the generated feed (default: `p<program_id>_feed.xml`). All feeds are saved within the `public/rtp-podcaster/` directory.
 - `--show-url`: Full URL of the RTP Play show page (default: `https://www.rtp.pt/play/p254/alta-tensao`). The program ID is extracted from this URL.
 - `--max-episodes`: Set the maximum number of episodes to index in the feed (default: `128`).
+  When scraping, only one listing page is available, so this is an upper bound rather than a target.
 - `--force-refresh`: Disregard the historical feed metadata and rebuild the entire feed from scratch.
 - `--from-snapshot`: Build the feed from a committed JSON snapshot instead of scraping rtp.pt.
 
