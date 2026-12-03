@@ -6,7 +6,7 @@ on:
 env:
   # The live URL of the published feed. Used to maintain structure parameters natively.
   LIVE_FEED_URL: "https://dev.diffraction.pt/rtp-podcaster/p254_feed.xml"
-  SNAPSHOT: "data/p254_episodes.json"
+  SNAPSHOT: "snapshot/p254_episodes.json"
 
 permissions:
   contents: read
@@ -22,6 +22,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+
+      - name: Check out the episode snapshot
+        uses: actions/checkout@v6
+        with:
+          ref: episodes
+          path: snapshot
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7

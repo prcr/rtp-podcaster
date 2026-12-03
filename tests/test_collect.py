@@ -7,7 +7,15 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from rtp_podcaster.collect import collect, merge_episodes, parse_args
+from rtp_podcaster.collect import (
+    collect,
+    commit_snapshot,
+    fetch_data_branch,
+    git,
+    merge_episodes,
+    parse_args,
+    read_snapshot_at,
+)
 from rtp_podcaster.extractor import BotChallengeError, Episode
 from rtp_podcaster.snapshot import SNAPSHOT_SCHEMA
 
@@ -36,12 +44,35 @@ def _args(**overrides):
     return args
 
 
+def _extractor(mock_class, listed, show=("Alta Tensão", "https://i/x.png"), metadata=None):
+    """Wire up a mocked extractor with the given listing and metadata behaviour."""
+    extractor = MagicMock()
+    mock_class.return_value = extractor
+    extractor.get_show_metadata.return_value = show
+    extractor.get_episode_list.return_value = listed
+    extractor.extract_episode_metadata.side_effect = metadata or (
+        lambda url: (f"https://cdn-ondemand.rtp.pt/{url[-14:]}.mp3", "a setlist")
+    )
+    return extractor
+
+
+def _snapshot_json(*episodes):
+    """Render a snapshot document holding the given episodes."""
+    return json.dumps(
+        {
+            "schema": SNAPSHOT_SCHEMA,
+            "show_name": "Alta Tensão",
+            "episodes": [
+                {"url": ep.url, "guid": ep.guid, "title": ep.title, "mp3_url": ep.mp3_url}
+                for ep in episodes
+            ],
+        }
+    )
+
+
 def test_merge_episodes_puts_listed_first_and_dedupes():
     """Verify the listing wins over the snapshot and GUIDs are not duplicated."""
-    listed = [_episode(3), _episode(2)]
-    known = [_episode(2), _episode(1)]
-
-    merged = merge_episodes(listed, known, max_episodes=10)
+    merged = merge_episodes([_episode(3), _episode(2)], [_episode(2), _episode(1)], 10)
 
     assert [ep.title for ep in merged] == ["Episode 3", "Episode 2", "Episode 1"]
 
@@ -53,172 +84,232 @@ def test_merge_episodes_truncates():
     assert [ep.title for ep in merged] == ["Episode 3", "Episode 2"]
 
 
+def test_git_error_includes_stderr():
+    """Verify a failing git command reports what git said."""
+    result = MagicMock(returncode=1, stderr="fatal: not a git repository", stdout="")
+    with patch("rtp_podcaster.collect.subprocess.run", return_value=result):
+        with pytest.raises(RuntimeError, match="not a git repository"):
+            git(logger, "status")
+
+
+def test_fetch_data_branch_returns_none_when_absent():
+    """Verify a missing data branch is reported as absent rather than fatal."""
+    with patch("rtp_podcaster.collect.git", side_effect=RuntimeError("couldn't find remote ref")):
+        assert fetch_data_branch(logger, "origin", "episodes") is None
+
+
+def test_fetch_data_branch_returns_sha():
+    """Verify an existing data branch yields its commit SHA."""
+    with patch("rtp_podcaster.collect.git", side_effect=["", "abc123"]):
+        assert fetch_data_branch(logger, "origin", "episodes") == "abc123"
+
+
+def test_read_snapshot_at_returns_none_when_file_absent():
+    """Verify a data branch without the snapshot file starts a new one."""
+    with patch("rtp_podcaster.collect.git", side_effect=RuntimeError("path does not exist")):
+        assert read_snapshot_at(logger, "abc123", "p254_episodes.json") is None
+
+
+def test_read_snapshot_at_parses_episodes():
+    """Verify the snapshot is read straight out of the commit."""
+    with patch("rtp_podcaster.collect.git", return_value=_snapshot_json(_episode(1))):
+        episodes = read_snapshot_at(logger, "abc123", "p254_episodes.json")
+
+    assert [ep.title for ep in episodes] == ["Episode 1"]
+
+
+def test_commit_snapshot_builds_orphan_commit_when_branch_is_new():
+    """Verify a new data branch gets a root commit, with no working tree involved."""
+    calls = []
+
+    def fake_git(_logger, *args, **kwargs):
+        calls.append(args)
+        return {"hash-object": "blob1", "write-tree": "tree1", "commit-tree": "commit1"}.get(
+            args[0], ""
+        )
+
+    with patch("rtp_podcaster.collect.git", side_effect=fake_git):
+        commit = commit_snapshot(
+            logger, "origin", "episodes", "p254_episodes.json", "{}", None, "msg"
+        )
+
+    assert commit == "commit1"
+    commands = [c[0] for c in calls]
+    # No read-tree, because there is no parent to carry forward
+    assert "read-tree" not in commands
+    assert commands == ["hash-object", "update-index", "write-tree", "commit-tree", "push"]
+    # Nothing checks out or stages into the real index
+    assert not any(c[0] in {"checkout", "add", "commit", "worktree"} for c in calls)
+
+
+def test_commit_snapshot_carries_parent_when_branch_exists():
+    """Verify an existing data branch is extended rather than replaced."""
+    calls = []
+
+    def fake_git(_logger, *args, **kwargs):
+        calls.append(args)
+        return {"hash-object": "blob1", "write-tree": "tree1", "commit-tree": "commit2"}.get(
+            args[0], ""
+        )
+
+    with patch("rtp_podcaster.collect.git", side_effect=fake_git):
+        commit_snapshot(logger, "origin", "episodes", "p254_episodes.json", "{}", "parent1", "msg")
+
+    assert ("read-tree", "parent1") in calls
+    commit_tree = next(c for c in calls if c[0] == "commit-tree")
+    assert "-p" in commit_tree and "parent1" in commit_tree
+
+
+def test_commit_snapshot_explains_a_race():
+    """Verify a branch that moved mid-run is reported as recoverable, not as data loss."""
+
+    def fake_git(_logger, *args, **kwargs):
+        if args[0] == "push":
+            raise RuntimeError("! [rejected] non-fast-forward")
+        return {"hash-object": "blob1", "write-tree": "tree1", "commit-tree": "c1"}.get(args[0], "")
+
+    with patch("rtp_podcaster.collect.git", side_effect=fake_git):
+        with pytest.raises(RuntimeError, match="Nothing was lost"):
+            commit_snapshot(logger, "origin", "episodes", "p254_episodes.json", "{}", "p1", "msg")
+
+
+@patch("rtp_podcaster.collect.commit_snapshot")
+@patch("rtp_podcaster.collect.fetch_data_branch", return_value=None)
 @patch("rtp_podcaster.collect.RTPPlayExtractor")
-def test_collect_writes_new_snapshot(mock_extractor_class, tmp_path):
-    """Verify a first run writes a snapshot holding the scraped episodes."""
-    path = tmp_path / "p254_episodes.json"
-    extractor = MagicMock()
-    mock_extractor_class.return_value = extractor
-    extractor.get_show_metadata.return_value = ("Alta Tensão", "https://i/x.png")
-    extractor.get_episode_list.return_value = [_episode(2, mp3=False), _episode(1, mp3=False)]
-    extractor.extract_episode_metadata.side_effect = lambda url: (
-        f"https://cdn-ondemand.rtp.pt/{url[-12:]}.mp3",
-        "a setlist",
-    )
+def test_collect_seeds_a_new_data_branch(mock_extractor_class, _fetch, mock_commit, tmp_path):
+    """Verify a first run commits every listed episode to a fresh data branch."""
+    _extractor(mock_extractor_class, [_episode(2, mp3=False), _episode(1, mp3=False)])
+    out = tmp_path / "local.json"
 
-    code = collect(logger, _args(snapshot=str(path), push=False))
+    assert collect(logger, _args(push=True, no_trigger=True, out=str(out))) == 0
 
-    assert code == 0
-    data = json.loads(path.read_text(encoding="utf-8"))
-    assert data["schema"] == SNAPSHOT_SCHEMA
-    assert data["show_name"] == "Alta Tensão"
-    assert data["episode_count"] == 2
-    assert all(ep["mp3_url"] for ep in data["episodes"])
+    mock_commit.assert_called_once()
+    content = mock_commit.call_args[0][4]
+    parent = mock_commit.call_args[0][5]
+    assert parent is None
+    assert json.loads(content)["episode_count"] == 2
+    # The local copy is for inspection only
+    assert json.loads(out.read_text(encoding="utf-8"))["episode_count"] == 2
 
 
+@patch("rtp_podcaster.collect.commit_snapshot")
+@patch("rtp_podcaster.collect.read_snapshot_at")
+@patch("rtp_podcaster.collect.fetch_data_branch", return_value="parent1")
 @patch("rtp_podcaster.collect.RTPPlayExtractor")
-def test_collect_only_fetches_unknown_episodes(mock_extractor_class, tmp_path):
-    """Verify episodes already in the snapshot are not fetched again."""
-    path = tmp_path / "p254_episodes.json"
-    path.write_text(
-        json.dumps(
-            {
-                "schema": SNAPSHOT_SCHEMA,
-                "show_name": "Alta Tensão",
-                "episodes": [
-                    {
-                        "url": _episode(1).url,
-                        "guid": _episode(1).guid,
-                        "title": "Episode 1",
-                        "mp3_url": "https://cdn-ondemand.rtp.pt/e1.mp3",
-                    }
-                ],
-            }
-        ),
-        encoding="utf-8",
-    )
+def test_collect_only_fetches_unknown_episodes(
+    mock_extractor_class, _fetch, mock_read, mock_commit
+):
+    """Verify episodes already on the data branch are not fetched again."""
+    mock_read.return_value = [_episode(1)]
+    extractor = _extractor(mock_extractor_class, [_episode(2, mp3=False), _episode(1, mp3=False)])
 
-    extractor = MagicMock()
-    mock_extractor_class.return_value = extractor
-    extractor.get_show_metadata.return_value = ("Alta Tensão", "https://i/x.png")
-    extractor.get_episode_list.return_value = [_episode(2, mp3=False), _episode(1, mp3=False)]
-    extractor.extract_episode_metadata.return_value = ("https://cdn/e2.mp3", "setlist")
+    assert collect(logger, _args(push=True, no_trigger=True)) == 0
 
-    code = collect(logger, _args(snapshot=str(path), push=False))
-
-    assert code == 0
-    # Only the unseen episode is fetched
     extractor.extract_episode_metadata.assert_called_once_with(_episode(2).url)
+    content = json.loads(mock_commit.call_args[0][4])
+    assert [ep["title"] for ep in content["episodes"]] == ["Episode 2", "Episode 1"]
+    assert mock_commit.call_args[0][5] == "parent1", "must extend the existing branch"
 
-    data = json.loads(path.read_text(encoding="utf-8"))
-    assert [ep["title"] for ep in data["episodes"]] == ["Episode 2", "Episode 1"]
 
-
+@patch("rtp_podcaster.collect.gh_workflow_run")
+@patch("rtp_podcaster.collect.commit_snapshot")
+@patch("rtp_podcaster.collect.read_snapshot_at")
+@patch("rtp_podcaster.collect.fetch_data_branch", return_value="parent1")
 @patch("rtp_podcaster.collect.RTPPlayExtractor")
-def test_collect_leaves_snapshot_alone_when_unchanged(mock_extractor_class, tmp_path):
-    """Verify an unchanged run does not rewrite the file, so no empty commit follows."""
-    path = tmp_path / "p254_episodes.json"
-    extractor = MagicMock()
-    mock_extractor_class.return_value = extractor
-    extractor.get_show_metadata.return_value = ("Alta Tensão", "https://i/x.png")
-    extractor.get_episode_list.return_value = [_episode(1, mp3=False)]
-    extractor.extract_episode_metadata.return_value = ("https://cdn/e1.mp3", "setlist")
+def test_collect_makes_no_commit_when_nothing_is_new(
+    mock_extractor_class, _fetch, mock_read, mock_commit, mock_trigger
+):
+    """Verify an unchanged run neither commits nor triggers a publish."""
+    mock_read.return_value = [_episode(1)]
+    _extractor(mock_extractor_class, [_episode(1, mp3=False)])
 
-    assert collect(logger, _args(snapshot=str(path), push=False)) == 0
-    first = path.read_text(encoding="utf-8")
+    assert collect(logger, _args(push=True)) == 0
 
-    # A second run finds nothing new
-    assert collect(logger, _args(snapshot=str(path), push=False)) == 0
-    assert path.read_text(encoding="utf-8") == first, "generated_at must not churn the file"
+    mock_commit.assert_not_called()
+    mock_trigger.assert_not_called()
 
 
+@patch("rtp_podcaster.collect.gh_workflow_run")
+@patch("rtp_podcaster.collect.commit_snapshot")
+@patch("rtp_podcaster.collect.fetch_data_branch", return_value=None)
 @patch("rtp_podcaster.collect.RTPPlayExtractor")
-def test_collect_fails_on_empty_listing(mock_extractor_class, tmp_path):
-    """Verify an empty listing aborts without writing a snapshot."""
-    path = tmp_path / "p254_episodes.json"
-    extractor = MagicMock()
-    mock_extractor_class.return_value = extractor
-    extractor.get_show_metadata.return_value = ("Alta Tensão", "https://i/x.png")
-    extractor.get_episode_list.return_value = []
+def test_collect_triggers_the_publish_workflow(mock_extractor_class, _fetch, _commit, mock_trigger):
+    """Verify pushing asks the publish workflow to run, since the data branch has none."""
+    _extractor(mock_extractor_class, [_episode(1, mp3=False)])
 
-    assert collect(logger, _args(snapshot=str(path), push=False)) == 1
-    assert not path.exists()
+    assert collect(logger, _args(push=True)) == 0
+
+    mock_trigger.assert_called_once_with(logger, "publish.yml", "main")
 
 
+@patch("rtp_podcaster.collect.gh_workflow_run")
+@patch("rtp_podcaster.collect.commit_snapshot")
+@patch("rtp_podcaster.collect.fetch_data_branch", return_value=None)
 @patch("rtp_podcaster.collect.RTPPlayExtractor")
-def test_collect_fails_on_missing_show_name(mock_extractor_class, tmp_path):
-    """Verify a show page that did not parse aborts without writing a snapshot."""
-    path = tmp_path / "p254_episodes.json"
-    extractor = MagicMock()
-    mock_extractor_class.return_value = extractor
-    extractor.get_show_metadata.return_value = (None, None)
+def test_collect_no_trigger_skips_the_workflow(
+    mock_extractor_class, _fetch, mock_commit, mock_trigger
+):
+    """Verify --no-trigger still pushes but leaves the workflow alone."""
+    _extractor(mock_extractor_class, [_episode(1, mp3=False)])
 
-    assert collect(logger, _args(snapshot=str(path), push=False)) == 1
-    assert not path.exists()
+    assert collect(logger, _args(push=True, no_trigger=True)) == 0
+
+    mock_commit.assert_called_once()
+    mock_trigger.assert_not_called()
 
 
+@patch("rtp_podcaster.collect.commit_snapshot")
+@patch("rtp_podcaster.collect.fetch_data_branch", return_value=None)
 @patch("rtp_podcaster.collect.RTPPlayExtractor")
-def test_collect_fails_when_no_episode_yields_audio(mock_extractor_class, tmp_path):
-    """Verify a run where no episode page yields audio aborts without writing."""
-    path = tmp_path / "p254_episodes.json"
-    extractor = MagicMock()
-    mock_extractor_class.return_value = extractor
-    extractor.get_show_metadata.return_value = ("Alta Tensão", "https://i/x.png")
-    extractor.get_episode_list.return_value = [_episode(1, mp3=False)]
-    extractor.extract_episode_metadata.return_value = (None, None)
+def test_collect_without_push_commits_nothing(mock_extractor_class, _fetch, mock_commit):
+    """Verify the default run reports what it found without writing to the remote."""
+    _extractor(mock_extractor_class, [_episode(1, mp3=False)])
 
-    assert collect(logger, _args(snapshot=str(path), push=False)) == 1
-    assert not path.exists()
+    assert collect(logger, _args(push=False)) == 0
+
+    mock_commit.assert_not_called()
 
 
+@patch("rtp_podcaster.collect.commit_snapshot")
+@patch("rtp_podcaster.collect.fetch_data_branch", return_value=None)
 @patch("rtp_podcaster.collect.RTPPlayExtractor")
-def test_collect_propagates_bot_challenge(mock_extractor_class, tmp_path):
+def test_collect_fails_on_empty_listing(mock_extractor_class, _fetch, mock_commit):
+    """Verify an empty listing aborts without committing."""
+    _extractor(mock_extractor_class, [])
+
+    assert collect(logger, _args(push=True)) == 1
+    mock_commit.assert_not_called()
+
+
+@patch("rtp_podcaster.collect.commit_snapshot")
+@patch("rtp_podcaster.collect.fetch_data_branch", return_value=None)
+@patch("rtp_podcaster.collect.RTPPlayExtractor")
+def test_collect_fails_on_missing_show_name(mock_extractor_class, _fetch, mock_commit):
+    """Verify a show page that did not parse aborts without committing."""
+    _extractor(mock_extractor_class, [_episode(1)], show=(None, None))
+
+    assert collect(logger, _args(push=True)) == 1
+    mock_commit.assert_not_called()
+
+
+@patch("rtp_podcaster.collect.commit_snapshot")
+@patch("rtp_podcaster.collect.fetch_data_branch", return_value=None)
+@patch("rtp_podcaster.collect.RTPPlayExtractor")
+def test_collect_fails_when_no_episode_yields_audio(mock_extractor_class, _fetch, mock_commit):
+    """Verify a run where no episode page yields audio aborts without committing."""
+    _extractor(mock_extractor_class, [_episode(1, mp3=False)], metadata=lambda url: (None, None))
+
+    assert collect(logger, _args(push=True)) == 1
+    mock_commit.assert_not_called()
+
+
+@patch("rtp_podcaster.collect.fetch_data_branch", return_value=None)
+@patch("rtp_podcaster.collect.RTPPlayExtractor")
+def test_collect_propagates_bot_challenge(mock_extractor_class, _fetch):
     """Verify a challenged network surfaces as BotChallengeError for main() to explain."""
     extractor = MagicMock()
     mock_extractor_class.return_value = extractor
     extractor.get_show_metadata.side_effect = BotChallengeError("challenged")
 
     with pytest.raises(BotChallengeError):
-        collect(logger, _args(snapshot=str(tmp_path / "p254.json"), push=False))
-
-
-@patch("rtp_podcaster.collect.git")
-@patch("rtp_podcaster.collect.RTPPlayExtractor")
-def test_collect_commits_and_pushes(mock_extractor_class, mock_git, tmp_path):
-    """Verify --push pulls first, then commits and pushes the snapshot."""
-    path = tmp_path / "p254_episodes.json"
-    extractor = MagicMock()
-    mock_extractor_class.return_value = extractor
-    extractor.get_show_metadata.return_value = ("Alta Tensão", "https://i/x.png")
-    extractor.get_episode_list.return_value = [_episode(1, mp3=False)]
-    extractor.extract_episode_metadata.return_value = ("https://cdn/e1.mp3", "setlist")
-    # git status reports a staged change so the commit proceeds
-    mock_git.side_effect = lambda _logger, *args: (
-        "M data/p254_episodes.json" if args[0] == "status" else ""
-    )
-
-    code = collect(logger, _args(snapshot=str(path), push=True))
-
-    assert code == 0
-    commands = [args[0] for (_logger, *args), _ in (c for c in mock_git.call_args_list)]
-    assert commands[0] == "pull", "must start from the committed state so the push fast-forwards"
-    assert "add" in commands and "commit" in commands and "push" in commands
-
-
-@patch("rtp_podcaster.collect.git")
-@patch("rtp_podcaster.collect.RTPPlayExtractor")
-def test_collect_skips_commit_when_git_sees_no_change(mock_extractor_class, mock_git, tmp_path):
-    """Verify no commit is made when git reports the snapshot as unchanged."""
-    path = tmp_path / "p254_episodes.json"
-    extractor = MagicMock()
-    mock_extractor_class.return_value = extractor
-    extractor.get_show_metadata.return_value = ("Alta Tensão", "https://i/x.png")
-    extractor.get_episode_list.return_value = [_episode(1, mp3=False)]
-    extractor.extract_episode_metadata.return_value = ("https://cdn/e1.mp3", "setlist")
-    mock_git.return_value = ""
-
-    assert collect(logger, _args(snapshot=str(path), push=True)) == 0
-
-    commands = [args[0] for (_logger, *args), _ in (c for c in mock_git.call_args_list)]
-    assert "commit" not in commands
-    assert "push" not in commands
+        collect(logger, _args(push=True))

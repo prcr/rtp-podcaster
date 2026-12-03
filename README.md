@@ -13,23 +13,36 @@ datacenter egress — GitHub Actions runners, any VPS — get a JavaScript "Clie
 Challenge" interstitial at HTTP 200 instead of the page, so **CI cannot scrape rtp.pt**.
 An ordinary ISP connection is served normally.
 
-The feed is therefore produced in two steps:
+The feed is therefore produced in two steps, and the episode snapshot lives on its own
+`episodes` branch so `main`'s history stays free of the weekly data commits:
 
 ```
-home machine                          GitHub
-------------                          ------
-rtp-collect --push                    publish workflow
-  scrape rtp.pt            ──push──▶  rtp-podcaster --from-snapshot
-  update data/p254_episodes.json        build feed from the JSON
-  commit + push                         deploy to GitHub Pages
+home machine                                 GitHub
+------------                                 ------
+rtp-collect --push
+  read snapshot from origin/episodes
+  scrape rtp.pt for what is missing
+  commit p254_episodes.json  ──push──▶       episodes branch   (data only)
+  gh workflow run publish.yml ─trigger──▶    publish workflow  (on main)
+                                               checks out main + episodes
+                                               rtp-podcaster --from-snapshot
+                                               deploy to GitHub Pages
 ```
 
-1. **Collect**, on a machine with an ordinary connection: `rtp-collect` scrapes the show,
-   merges what it finds into `data/p<program_id>_episodes.json`, and pushes it.
-2. **Publish**, in CI: pushing that file triggers `.github/workflows/publish.yml`, which
-   runs `rtp-podcaster --from-snapshot` and deploys. It makes no requests to rtp.pt.
+1. **Collect**, on a machine with an ordinary connection: `rtp-collect` reads the
+   snapshot from `origin/episodes`, fetches only the episodes missing from it, commits
+   the result back to that branch, and triggers the publish workflow.
+2. **Publish**, in CI: the workflow checks out `main` for the code and `episodes` for
+   the snapshot, runs `rtp-podcaster --from-snapshot`, and deploys. It makes no requests
+   to rtp.pt.
 
-The snapshot is committed, so every refresh is an ordinary diff you can review or revert.
+The `episodes` branch holds nothing but `p254_episodes.json` at its root. The collector
+writes to it with git plumbing against a temporary index, so it never touches your
+working tree or checked-out branch — safe to run from cron on a machine you also use.
+
+Why the collector triggers the workflow rather than the push doing it: Actions reads
+workflow files from the ref that was pushed, so a push to a data-only branch cannot
+trigger anything. Triggering explicitly keeps the branch free of workflow files.
 
 ## Requirements
 
@@ -64,11 +77,8 @@ Run this from a clone on a machine with an ordinary ISP connection:
 uv run rtp-collect --push
 ```
 
-It pulls the latest snapshot, fetches only the episodes not already in it, writes the
-updated JSON, commits and pushes. Pushing triggers the publish workflow, which rebuilds
-and deploys the feed.
-
-Without `--push` it writes the file and stops, so you can inspect the diff first.
+Without `--push` it reports what it found and writes nothing. Add `--out local.json` to
+drop a copy on disk for inspection.
 
 Weekly is plenty for a show that airs a few episodes a week. A crontab entry for Mondays
 at 09:00:
@@ -77,11 +87,36 @@ at 09:00:
 0 9 * * 1 cd /path/to/rtp-podcaster && /path/to/uv run rtp-collect --push >> /tmp/rtp-collect.log 2>&1
 ```
 
-Cron has no access to your interactive ssh-agent, so the push needs a key it can use —
-either an agent your cron session can reach, or a deploy key dedicated to this
-repository. Decide which fits your setup; don't put a passphrase in the crontab.
+### Running without uv
 
-If you run it from a VPS or any datacenter host it will stop with a clear error, because
+`uv` has no ARMv6 build, so on an older Raspberry Pi run the module straight from the
+checkout. The collector needs only `requests` and `beautifulsoup4` — `feedgen`,
+`feedparser` and `lxml` are used for feed generation, which happens in CI:
+
+```bash
+sudo apt install python3-bs4            # requests is usually already present
+cd /path/to/rtp-podcaster && PYTHONPATH=src python3 -m rtp_podcaster.collect --push
+```
+
+### Credentials for an unattended run
+
+The collector pushes to the data branch and calls `gh`, so cron needs both to work
+without a prompt. If the remote is HTTPS, `gh auth setup-git` makes git authenticate
+through `gh`'s own token, which avoids an ssh key with a passphrase that cron cannot
+unlock. Note that this stores the token in `~/.config/gh/hosts.yml` in plaintext —
+decide whether that is acceptable on the machine in question. Git also needs an identity
+for the commit:
+
+```bash
+gh auth setup-git
+git config --global user.name  "Your Name"
+git config --global user.email "you@example.com"
+```
+
+Commits made this way are unsigned, so they appear unverified on GitHub. A branch
+protection rule requiring signed commits on `episodes` would block the collector.
+
+If you run it from a VPS or any datacenter host it stops with a clear error, because
 that network is challenged:
 
 ```
@@ -93,12 +128,14 @@ ERROR: Run this from a machine on an ordinary ISP connection. ...
 ### Collector options
 
 - `--show-url`: Full URL of the RTP Play show page (default: `https://www.rtp.pt/play/p254/alta-tensao`).
-- `--snapshot`: Snapshot path (default: `data/p<program_id>_episodes.json`).
+- `--snapshot-path`: Path within the data branch (default: `p<program_id>_episodes.json`).
 - `--max-episodes`: Maximum episodes to keep in the snapshot (default: `128`).
 - `--force-refresh`: Re-fetch every listed episode instead of only the unknown ones.
-- `--push`: Commit and push the snapshot, triggering the publish workflow.
-- `--no-pull`: Skip refreshing the checkout before reading the snapshot.
-- `--remote` / `--branch`: Where to pull from and push to (default: `origin` / `main`).
+- `--push`: Commit to the data branch and trigger the publish workflow.
+- `--no-trigger`: Push, but do not ask the workflow to run.
+- `--out`: Also write the snapshot to a local file, for inspection.
+- `--remote` / `--data-branch`: Where the snapshot lives (default: `origin` / `episodes`).
+- `--workflow` / `--workflow-ref`: What to trigger (default: `publish.yml` on `main`).
 
 ## Usage
 
@@ -106,7 +143,8 @@ To build the feed from the committed snapshot, which is what CI does and needs n
 access to rtp.pt:
 
 ```bash
-uv run rtp-podcaster --from-snapshot data/p254_episodes.json
+git show origin/episodes:p254_episodes.json > /tmp/snapshot.json
+uv run rtp-podcaster --from-snapshot /tmp/snapshot.json
 ```
 
 To scrape rtp.pt directly, which only works from an ordinary connection:

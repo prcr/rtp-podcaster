@@ -1,18 +1,23 @@
-"""Collect episodes on an ordinary connection and commit them as a JSON snapshot.
+"""Collect episodes on an ordinary connection and commit them to the episodes branch.
 
 RTP's edge challenges datacenter egress, so GitHub Actions cannot scrape rtp.pt. Run
 this on a machine with an ordinary ISP connection (weekly is plenty for a show that
-publishes a few episodes a week). It refreshes the committed snapshot, fetches only the
-episodes it does not already know about, and pushes the result, which triggers the
-publish workflow and rebuilds the feed.
+publishes a few episodes a week). It reads the snapshot from the ``episodes`` branch,
+fetches only the episodes it does not already know about, commits the result back to
+that branch, and asks the publish workflow to rebuild the feed.
+
+The snapshot lives on its own branch so ``main`` stays free of the weekly data commits.
+Nothing here touches the working tree or the checked-out branch: the commit is assembled
+with git plumbing against a temporary index, so a scheduled run cannot leave the
+checkout in a surprising state.
 """
 
 import argparse
-import json
 import logging
 import os
 import subprocess
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Optional
 
@@ -25,22 +30,24 @@ from rtp_podcaster.extractor import (
 from rtp_podcaster.snapshot import (
     SnapshotError,
     build_snapshot,
-    load_snapshot,
+    dumps_snapshot,
+    parse_snapshot,
     snapshot_episodes,
-    write_snapshot,
 )
 
 DEFAULT_SHOW_URL = "https://www.rtp.pt/play/p254/alta-tensao"
 DEFAULT_MAX_EPISODES = 128
-SNAPSHOT_DIR = "data"
+DEFAULT_DATA_BRANCH = "episodes"
+DEFAULT_WORKFLOW = "publish.yml"
+DEFAULT_WORKFLOW_REF = "main"
 
 
 def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     """Prepare the collector's command line arguments."""
     parser = argparse.ArgumentParser(
         description=(
-            "Scrape RTP Play from an ordinary connection and update the committed JSON "
-            "snapshot that the publish workflow builds the feed from."
+            "Scrape RTP Play from an ordinary connection and update the episode snapshot "
+            "on the episodes branch, which the publish workflow builds the feed from."
         )
     )
     parser.add_argument(
@@ -50,10 +57,12 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         help="Full URL of the RTP Play show page.",
     )
     parser.add_argument(
-        "--snapshot",
+        "--snapshot-path",
         type=str,
         default=None,
-        help="Snapshot path. Defaults to data/p<program_id>_episodes.json",
+        help=(
+            "Path of the snapshot within the data branch. Defaults to p<program_id>_episodes.json"
+        ),
     )
     parser.add_argument(
         "--max-episodes",
@@ -69,38 +78,146 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser.add_argument(
         "--push",
         action="store_true",
-        help="Commit and push the updated snapshot, which triggers the publish workflow.",
+        help="Commit the snapshot to the data branch and trigger the publish workflow.",
     )
     parser.add_argument(
-        "--no-pull",
+        "--no-trigger",
         action="store_true",
-        help="Skip refreshing the checkout before reading the snapshot.",
+        help="Push the snapshot but do not ask the publish workflow to run.",
+    )
+    parser.add_argument(
+        "--out",
+        type=str,
+        default=None,
+        help="Also write the snapshot to this local file, for inspection.",
     )
     parser.add_argument(
         "--remote",
         type=str,
         default="origin",
-        help="Git remote to pull from and push to.",
+        help="Git remote holding the data branch.",
     )
     parser.add_argument(
-        "--branch",
+        "--data-branch",
         type=str,
-        default="main",
-        help="Git branch to pull from and push to.",
+        default=DEFAULT_DATA_BRANCH,
+        help=f"Branch the snapshot lives on (default: {DEFAULT_DATA_BRANCH}).",
+    )
+    parser.add_argument(
+        "--workflow",
+        type=str,
+        default=DEFAULT_WORKFLOW,
+        help=f"Workflow to trigger after pushing (default: {DEFAULT_WORKFLOW}).",
+    )
+    parser.add_argument(
+        "--workflow-ref",
+        type=str,
+        default=DEFAULT_WORKFLOW_REF,
+        help=f"Ref to run the workflow from (default: {DEFAULT_WORKFLOW_REF}).",
     )
     return parser.parse_args(argv)
 
 
-def git(logger: logging.Logger, *args: str) -> str:
+def git(
+    logger: logging.Logger,
+    *args: str,
+    stdin: Optional[str] = None,
+    env: Optional[dict[str, str]] = None,
+) -> str:
     """Run a git command, returning stdout and raising with its stderr on failure."""
     logger.debug("Running: git %s", " ".join(args))
-    result = subprocess.run(["git", *args], capture_output=True, text=True, check=False)
+    result = subprocess.run(
+        ["git", *args],
+        capture_output=True,
+        text=True,
+        check=False,
+        input=stdin,
+        env={**os.environ, **(env or {})},
+    )
     if result.returncode != 0:
         raise RuntimeError(
             f"git {' '.join(args)} failed with exit code {result.returncode}: "
             f"{result.stderr.strip() or result.stdout.strip()}"
         )
     return result.stdout.strip()
+
+
+def fetch_data_branch(logger: logging.Logger, remote: str, branch: str) -> Optional[str]:
+    """Fetch the data branch and return its commit SHA, or None if it does not exist yet."""
+    try:
+        git(logger, "fetch", "--quiet", remote, f"refs/heads/{branch}")
+    except RuntimeError:
+        logger.info(
+            "Branch %s does not exist on %s yet; it will be created on the first push.",
+            branch,
+            remote,
+        )
+        return None
+    return git(logger, "rev-parse", "FETCH_HEAD")
+
+
+def read_snapshot_at(logger: logging.Logger, commit: str, path: str) -> Optional[list[Episode]]:
+    """Read the snapshot stored at `path` in `commit`, or None when it is not there."""
+    try:
+        raw = git(logger, "show", f"{commit}:{path}")
+    except RuntimeError:
+        logger.info("No snapshot at %s in the data branch yet; starting a new one.", path)
+        return None
+    return snapshot_episodes(parse_snapshot(raw, f"{commit[:8]}:{path}"))
+
+
+def commit_snapshot(
+    logger: logging.Logger,
+    remote: str,
+    branch: str,
+    path: str,
+    content: str,
+    parent: Optional[str],
+    message: str,
+) -> str:
+    """Commit `content` to the data branch and push it, without touching the working tree."""
+    # Store the new file as a loose object, then assemble a tree in a throwaway index so
+    # neither the checkout nor the real index is disturbed by a scheduled run.
+    blob = git(logger, "hash-object", "-w", "--stdin", stdin=content)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        env = {"GIT_INDEX_FILE": os.path.join(tmp, "index")}
+        if parent:
+            git(logger, "read-tree", parent, env=env)
+        git(logger, "update-index", "--add", "--cacheinfo", f"100644,{blob},{path}", env=env)
+        tree = git(logger, "write-tree", env=env)
+
+    commit_args = ["commit-tree", tree, "-m", message]
+    if parent:
+        commit_args += ["-p", parent]
+    commit = git(logger, *commit_args)
+
+    try:
+        git(logger, "push", remote, f"{commit}:refs/heads/{branch}")
+    except RuntimeError as exc:
+        if "non-fast-forward" in str(exc) or "fetch first" in str(exc):
+            raise RuntimeError(
+                f"{branch} moved on {remote} while this run was working. Nothing was "
+                "lost; run the collector again to rebase onto the new snapshot."
+            ) from exc
+        raise
+
+    return commit
+
+
+def gh_workflow_run(logger: logging.Logger, workflow: str, ref: str) -> None:
+    """Ask GitHub to run the publish workflow."""
+    result = subprocess.run(
+        ["gh", "workflow", "run", workflow, "--ref", ref],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"gh workflow run {workflow} failed with exit code {result.returncode}: "
+            f"{result.stderr.strip() or result.stdout.strip()}"
+        )
 
 
 def fetch_episode_metadata(
@@ -150,25 +267,22 @@ def merge_episodes(listed: list[Episode], known: list[Episode], max_episodes: in
 def collect(logger: logging.Logger, args: argparse.Namespace) -> int:
     """Refresh the snapshot and optionally push it. Returns a process exit code."""
     program_id = extract_program_id(args.show_url)
-    snapshot_path = args.snapshot or os.path.join(SNAPSHOT_DIR, f"p{program_id}_episodes.json")
+    snapshot_path = args.snapshot_path or f"p{program_id}_episodes.json"
 
-    if args.push and not args.no_pull:
-        # Start from the committed state so the push is a fast-forward
-        logger.info("Refreshing %s/%s before reading the snapshot...", args.remote, args.branch)
-        git(logger, "pull", "--ff-only", args.remote, args.branch)
+    # The data branch holds nothing but the snapshot, so the file sits at its root
+    logger.info("Reading the snapshot from %s/%s...", args.remote, args.data_branch)
+    parent = fetch_data_branch(logger, args.remote, args.data_branch)
 
     known: list[Episode] = []
-    if os.path.exists(snapshot_path) and not args.force_refresh:
+    if parent and not args.force_refresh:
         try:
-            known = snapshot_episodes(load_snapshot(snapshot_path))
-            logger.info("Snapshot %s holds %d episodes.", snapshot_path, len(known))
+            known = read_snapshot_at(logger, parent, snapshot_path) or []
         except SnapshotError as exc:
             logger.error("%s", exc)
             return 1
+        logger.info("Snapshot holds %d episodes.", len(known))
     elif args.force_refresh:
         logger.info("Flag --force-refresh active: re-fetching every listed episode.")
-    else:
-        logger.info("No snapshot at %s yet, starting a new one.", snapshot_path)
 
     extractor = RTPPlayExtractor(show_url=args.show_url)
 
@@ -227,38 +341,42 @@ def collect(logger: logging.Logger, args: argparse.Namespace) -> int:
 
     merged = merge_episodes(usable, known, args.max_episodes)
     data = build_snapshot(args.show_url, program_id, show_name, image_url, merged)
+    content = dumps_snapshot(data)
 
-    # Compare episode payloads only: generated_at changes on every run and would make
-    # every run look like a change
-    previous_episodes = None
-    if os.path.exists(snapshot_path):
-        try:
-            with open(snapshot_path, encoding="utf-8") as handle:
-                previous_episodes = json.load(handle).get("episodes")
-        except (OSError, json.JSONDecodeError):
-            previous_episodes = None
+    if args.out:
+        from rtp_podcaster.snapshot import write_snapshot
 
-    if previous_episodes == data["episodes"]:
+        write_snapshot(args.out, data)
+        logger.info("Wrote a local copy to %s.", args.out)
+
+    if not usable:
+        # generated_at changes every run, so comparing the whole document would make an
+        # unchanged run look like a change and produce an empty commit
         logger.info("Snapshot already up to date with %d episodes. Nothing to do.", len(merged))
         return 0
 
-    write_snapshot(snapshot_path, data)
-    logger.info("Wrote %s with %d episodes (%d new).", snapshot_path, len(merged), len(usable))
+    logger.info("Snapshot now holds %d episodes (%d new).", len(merged), len(usable))
 
     if not args.push:
-        logger.info("Not pushing (pass --push to commit and trigger the publish workflow).")
+        logger.info(
+            "Not pushing (pass --push to commit to %s and trigger the publish workflow).",
+            args.data_branch,
+        )
         return 0
 
-    logger.info("Committing and pushing %s...", snapshot_path)
-    git(logger, "add", "--", snapshot_path)
-    if not git(logger, "status", "--porcelain", "--", snapshot_path):
-        logger.info("Git reports no change to %s. Nothing to push.", snapshot_path)
+    message = f"data: Refresh {os.path.basename(snapshot_path)} ({len(usable)} new)"
+    commit = commit_snapshot(
+        logger, args.remote, args.data_branch, snapshot_path, content, parent, message
+    )
+    logger.info("Pushed %s to %s/%s.", commit[:8], args.remote, args.data_branch)
+
+    if args.no_trigger:
+        logger.info("Not triggering the publish workflow (--no-trigger).")
         return 0
 
-    summary = f"data: Refresh {os.path.basename(snapshot_path)} ({len(usable)} new)"
-    git(logger, "commit", "-m", summary)
-    git(logger, "push", args.remote, f"HEAD:{args.branch}")
-    logger.info("Pushed. The publish workflow will rebuild the feed.")
+    logger.info("Triggering %s on %s...", args.workflow, args.workflow_ref)
+    gh_workflow_run(logger, args.workflow, args.workflow_ref)
+    logger.info("Triggered. The publish workflow will rebuild the feed.")
     return 0
 
 
@@ -276,6 +394,10 @@ def main() -> None:
             "Run this from a machine on an ordinary ISP connection. A VPS, cloud runner "
             "or other datacenter host will always be challenged."
         )
+        sys.exit(1)
+    except FileNotFoundError as exc:
+        # git or gh missing from PATH, which is easy to hit from cron
+        logger.error("Required command not found: %s", exc)
         sys.exit(1)
     except RuntimeError as exc:
         logger.error("%s", exc)
