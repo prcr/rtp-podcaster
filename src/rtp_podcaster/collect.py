@@ -142,17 +142,34 @@ def git(
     return result.stdout.strip()
 
 
+def git_probe(logger: logging.Logger, *args: str) -> tuple[int, str]:
+    """Run a git command and return (exit code, stderr), for probes that expect failure."""
+    logger.debug("Probing: git %s", " ".join(args))
+    result = subprocess.run(["git", *args], capture_output=True, text=True, check=False)
+    return result.returncode, (result.stderr or result.stdout).strip()
+
+
 def fetch_data_branch(logger: logging.Logger, remote: str, branch: str) -> Optional[str]:
-    """Fetch the data branch and return its commit SHA, or None if it does not exist yet."""
-    try:
-        git(logger, "fetch", "--quiet", remote, f"refs/heads/{branch}")
-    except RuntimeError:
+    """Fetch the data branch and return its commit SHA, or None if it does not exist yet.
+
+    A missing branch and an unreachable remote have to be told apart. `git fetch` fails
+    the same way for both, and treating an auth or network failure as "no branch yet"
+    makes the run rebuild the snapshot from scratch and then fail the push as a
+    non-fast-forward. `ls-remote --exit-code` returns 2 for a ref that simply is not
+    there, and something else for a genuine failure.
+    """
+    code, stderr = git_probe(logger, "ls-remote", "--exit-code", remote, f"refs/heads/{branch}")
+    if code == 2:
         logger.info(
             "Branch %s does not exist on %s yet; it will be created on the first push.",
             branch,
             remote,
         )
         return None
+    if code != 0:
+        raise RuntimeError(f"Could not reach {remote} to read branch {branch}: {stderr}")
+
+    git(logger, "fetch", "--quiet", remote, f"refs/heads/{branch}")
     return git(logger, "rev-parse", "FETCH_HEAD")
 
 
