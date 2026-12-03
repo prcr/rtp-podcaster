@@ -15,6 +15,7 @@ from rtp_podcaster.collect import (
     merge_episodes,
     parse_args,
     read_snapshot_at,
+    sleep_jitter,
 )
 from rtp_podcaster.extractor import BotChallengeError, Episode
 from rtp_podcaster.snapshot import SNAPSHOT_SCHEMA, episode_to_dict
@@ -370,3 +371,39 @@ def test_force_refresh_commits_nothing_when_content_is_identical(
     assert collect(logger, _args(push=True, force_refresh=True)) == 0
 
     mock_commit.assert_not_called()
+
+
+def test_sleep_jitter_is_off_by_default():
+    """Verify no sleep happens unless a jitter window is asked for."""
+    with patch("rtp_podcaster.collect.time.sleep") as mock_sleep:
+        sleep_jitter(logger, 0)
+        sleep_jitter(logger, -5)
+
+    mock_sleep.assert_not_called()
+
+
+def test_sleep_jitter_stays_within_the_window():
+    """Verify the delay is drawn from 0..seconds inclusive."""
+    with patch("rtp_podcaster.collect.time.sleep") as mock_sleep:
+        for _ in range(50):
+            sleep_jitter(logger, 1800)
+
+    delays = [call.args[0] for call in mock_sleep.call_args_list]
+    assert len(delays) == 50
+    assert all(0 <= d <= 1800 for d in delays)
+    # A fixed delay would defeat the point of jittering
+    assert len(set(delays)) > 1
+
+
+@patch("rtp_podcaster.collect.fetch_data_branch", return_value=None)
+@patch("rtp_podcaster.collect.RTPPlayExtractor")
+def test_collect_sleeps_before_touching_the_network(mock_extractor_class, mock_fetch):
+    """Verify the jitter is spent before the first remote call, not after."""
+    order = []
+    _extractor(mock_extractor_class, [_episode(1, mp3=False)])
+    mock_fetch.side_effect = lambda *a, **k: order.append("fetch") or None
+
+    with patch("rtp_podcaster.collect.time.sleep", side_effect=lambda d: order.append("sleep")):
+        collect(logger, _args(jitter=600, push=False))
+
+    assert order[:2] == ["sleep", "fetch"], f"expected sleep before fetch, got {order}"

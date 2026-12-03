@@ -69,6 +69,7 @@ uv run rtp-collect                 # report only, writes nothing
 uv run rtp-collect --push          # commit to the episodes branch and trigger publishing
 uv run rtp-collect --push --no-trigger
 uv run rtp-collect --out /tmp/snapshot.json
+uv run rtp-collect --push --jitter 1800   # scheduled use: start at a random offset
 
 # Build the feed from the snapshot (what CI runs; makes no requests to rtp.pt)
 git show origin/episodes:p254_episodes.json > /tmp/snapshot.json
@@ -147,6 +148,10 @@ generation, which happens in CI, so `lxml` never has to be compiled there.
   longer carries — dropping it would shrink the feed.
 - **GUID identity**: episode URLs are used as GUIDs; deduplication is URL-based, and the
   generator dedupes again so an unfiltered caller cannot publish the same episode twice.
+- **Scheduled runs jitter in the collector.** `--jitter SECONDS` sleeps a random
+  0..SECONDS before the first remote call, so a daily job does not hit rtp.pt at the same
+  instant every day. It is off by default, behaves the same however a run is scheduled,
+  and logs the delay it picked.
 - **One listing page**: `get_episode_list` requests only `page=1`, which carries about a
   dozen episodes, so `--max-episodes` is an upper bound on *retention*, not a discovery
   depth — asking for 128 still returns one page. The snapshot accumulates older episodes

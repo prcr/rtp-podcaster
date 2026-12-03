@@ -81,12 +81,16 @@ uv run rtp-collect --push
 Without `--push` it reports what it found and writes nothing. Add `--out local.json` to
 drop a copy on disk for inspection.
 
-Weekly is plenty for a show that airs a few episodes a week. A crontab entry for Mondays
-at 09:00:
+Daily is cheap, since a run with nothing new writes nothing and makes about seven
+requests. A crontab entry for 06:45 with up to 30 minutes of jitter, so the run lands
+somewhere in 06:45–07:15 rather than on the hour every day:
 
 ```
-0 9 * * 1 cd /path/to/rtp-podcaster && /path/to/uv run rtp-collect --push >> /tmp/rtp-collect.log 2>&1
+45 6 * * * cd /path/to/rtp-podcaster && /path/to/uv run rtp-collect --push --jitter 1800 >> /path/to/rtp-collect.log 2>&1
 ```
+
+`--jitter` picks the delay inside the collector, so it works the same however the run is
+scheduled, and the chosen delay is written to the log.
 
 ### Running without uv
 
@@ -135,6 +139,7 @@ ERROR: Run this from a machine on an ordinary ISP connection. ...
   far back a single run can see; the snapshot grows past one page by accumulating.
 - `--force-refresh`: Re-fetch metadata for every listed episode instead of only the unknown ones. The existing snapshot is still read, so episodes the listing no longer carries are kept.
 - `--push`: Commit to the data branch and trigger the publish workflow.
+- `--jitter SECONDS`: Sleep a random 0..SECONDS before starting. Default 0.
 - `--no-trigger`: Push, but do not ask the workflow to run.
 - `--out`: Also write the snapshot to a local file, for inspection.
 - `--remote` / `--data-branch`: Where the snapshot lives (default: `origin` / `episodes`).
