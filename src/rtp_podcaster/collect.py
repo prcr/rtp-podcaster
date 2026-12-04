@@ -42,6 +42,10 @@ DEFAULT_MAX_EPISODES = 128
 DEFAULT_DATA_BRANCH = "episodes"
 DEFAULT_WORKFLOW = "publish.yml"
 DEFAULT_WORKFLOW_REF = "main"
+# A scheduled run appends one block a day, so a bare level prefix leaves no way to
+# tell which run a line came from, or whether a run happened at all.
+LOG_FORMAT = "%(asctime)s %(levelname)s: %(message)s"
+LOG_DATE_FORMAT = "%Y-%m-%d %H:%M:%S%z"
 
 
 def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
@@ -440,7 +444,7 @@ def collect(logger: logging.Logger, args: argparse.Namespace) -> int:
 
 def main() -> None:
     """Run the collector as a console script."""
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+    logging.basicConfig(level=logging.INFO, format=LOG_FORMAT, datefmt=LOG_DATE_FORMAT)
     logger = logging.getLogger(__name__)
     args = parse_args()
     if args.jitter < 0:
