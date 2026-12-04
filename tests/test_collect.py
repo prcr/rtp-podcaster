@@ -2,13 +2,16 @@
 
 import json
 import logging
+import re
 from datetime import datetime, timezone
+from logging.handlers import TimedRotatingFileHandler
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from rtp_podcaster.collect import (
     collect,
+    configure_logging,
     commit_snapshot,
     fetch_data_branch,
     git,
@@ -407,3 +410,61 @@ def test_collect_sleeps_before_touching_the_network(mock_extractor_class, mock_f
         collect(logger, _args(jitter=600, push=False))
 
     assert order[:2] == ["sleep", "fetch"], f"expected sleep before fetch, got {order}"
+
+
+def test_configure_logging_without_a_file_goes_to_stderr(tmp_path):
+    """Verify omitting --log-file leaves the log on stderr and writes no file."""
+    with patch("rtp_podcaster.collect.logging.basicConfig") as mock_basic:
+        configure_logging(None, 90)
+
+    assert mock_basic.call_args.kwargs.get("handlers") is None
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_configure_logging_rotates_daily_and_keeps_the_retention(tmp_path):
+    """Verify --log-file installs a daily rollover that keeps retention_days of history."""
+    log = tmp_path / "nested" / "collect.log"
+
+    with patch("rtp_podcaster.collect.logging.basicConfig") as mock_basic:
+        configure_logging(str(log), 90)
+
+    handler = mock_basic.call_args.kwargs["handlers"][0]
+    try:
+        assert isinstance(handler, TimedRotatingFileHandler)
+        assert handler.when == "MIDNIGHT"
+        assert handler.backupCount == 90
+        # The directory is created rather than the run failing on a fresh host
+        assert log.parent.is_dir()
+        # Timestamps are what make a once-a-day append log readable
+        assert "%(asctime)s" in (handler.formatter._fmt or "")
+    finally:
+        handler.close()
+
+
+def test_configure_logging_tolerates_a_zero_retention(tmp_path):
+    """Verify a zero retention is clamped rather than passed through as negative."""
+    with patch("rtp_podcaster.collect.logging.basicConfig") as mock_basic:
+        configure_logging(str(tmp_path / "c.log"), 0)
+
+    handler = mock_basic.call_args.kwargs["handlers"][0]
+    try:
+        assert handler.backupCount == 0
+    finally:
+        handler.close()
+
+
+def test_log_file_actually_receives_timestamped_lines(tmp_path):
+    """Verify a real run writes timestamped lines into the requested file."""
+    log = tmp_path / "collect.log"
+    configure_logging(str(log), 90)
+    try:
+        logging.getLogger("rtp_podcaster.collect").info("hello from the collector")
+    finally:
+        for h in logging.getLogger().handlers[:]:
+            h.close()
+            logging.getLogger().removeHandler(h)
+
+    body = log.read_text(encoding="utf-8")
+    assert "hello from the collector" in body
+    # e.g. "2026-12-04 07:00:29+0000 INFO: ..."
+    assert re.match(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}[+-]\d{4} INFO: ", body)
