@@ -15,9 +15,11 @@ checkout in a surprising state.
 import argparse
 import logging
 import os
+import random
 import subprocess
 import sys
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Optional
 
@@ -79,6 +81,16 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         "--push",
         action="store_true",
         help="Commit the snapshot to the data branch and trigger the publish workflow.",
+    )
+    parser.add_argument(
+        "--jitter",
+        type=int,
+        default=0,
+        metavar="SECONDS",
+        help=(
+            "Sleep a random 0..SECONDS before starting, so a scheduled run does not hit "
+            "rtp.pt at the same instant every day. Default 0, i.e. start immediately."
+        ),
     )
     parser.add_argument(
         "--no-trigger",
@@ -282,8 +294,26 @@ def merge_episodes(listed: list[Episode], known: list[Episode], max_episodes: in
     return merged[:max_episodes]
 
 
+def sleep_jitter(logger: logging.Logger, seconds: int) -> None:
+    """Sleep a random part of `seconds`, so scheduled runs do not all start on the hour.
+
+    Living in the collector rather than in the scheduler means it behaves the same
+    however a run is started, and the delay it picked ends up in the log.
+    """
+    if seconds <= 0:
+        return
+
+    delay = random.randint(0, seconds)
+    logger.info("Jitter: sleeping %ds of a possible %ds before starting.", delay, seconds)
+    time.sleep(delay)
+
+
 def collect(logger: logging.Logger, args: argparse.Namespace) -> int:
     """Refresh the snapshot and optionally push it. Returns a process exit code."""
+    # Before anything reaches the network, so the whole run is displaced rather than
+    # just the scrape
+    sleep_jitter(logger, args.jitter)
+
     program_id = extract_program_id(args.show_url)
     snapshot_path = args.snapshot_path or f"p{program_id}_episodes.json"
 
@@ -413,6 +443,9 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     logger = logging.getLogger(__name__)
     args = parse_args()
+    if args.jitter < 0:
+        logger.error("--jitter must not be negative (got %d).", args.jitter)
+        sys.exit(2)
 
     try:
         sys.exit(collect(logger, args))
