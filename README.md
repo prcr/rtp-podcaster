@@ -86,11 +86,23 @@ requests. A crontab entry for 06:45 with up to 30 minutes of jitter, so the run 
 somewhere in 06:45–07:15 rather than on the hour every day:
 
 ```
-45 6 * * * cd /path/to/rtp-podcaster && /path/to/uv run rtp-collect --push --jitter 1800 >> /path/to/rtp-collect.log 2>&1
+0 7 * * * cd /path/to/rtp-podcaster && git pull --ff-only --quiet origin main; /path/to/uv run rtp-collect --push --jitter 900 --log-file /path/to/rtp-collect.log 2>> /path/to/rtp-collect.err
 ```
 
 `--jitter` picks the delay inside the collector, so it works the same however the run is
 scheduled, and the chosen delay is written to the log.
+
+`--log-file` appends to the given path, rolls it over daily and keeps
+`--log-retention-days` of history (90 by default), so the log does not grow without
+bound and no logrotate config is needed on the host. Each line is timestamped, since a
+scheduled run appends one block a day to the same file. Without `--log-file` the log
+goes to stderr as before.
+
+The `git pull` picks up fixes before the run. It is separated by `;` rather than `&&` on
+purpose: if the pull fails — no network, a dirty tree, a detached HEAD — the collector
+still runs against the code already on disk, which is better than skipping the day
+entirely. Pull errors land in the `.err` file, which also catches anything that fails
+before logging is configured.
 
 ### Running without uv
 

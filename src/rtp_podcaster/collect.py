@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from logging.handlers import TimedRotatingFileHandler
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Optional
 
@@ -42,6 +43,11 @@ DEFAULT_MAX_EPISODES = 128
 DEFAULT_DATA_BRANCH = "episodes"
 DEFAULT_WORKFLOW = "publish.yml"
 DEFAULT_WORKFLOW_REF = "main"
+# A scheduled run appends one block a day, so a bare level prefix leaves no way to
+# tell which run a line came from, or whether a run happened at all.
+LOG_FORMAT = "%(asctime)s %(levelname)s: %(message)s"
+LOG_DATE_FORMAT = "%Y-%m-%d %H:%M:%S%z"
+DEFAULT_LOG_RETENTION_DAYS = 90
 
 
 def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
@@ -96,6 +102,26 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         "--no-trigger",
         action="store_true",
         help="Push the snapshot but do not ask the publish workflow to run.",
+    )
+    parser.add_argument(
+        "--log-file",
+        type=str,
+        default=None,
+        metavar="PATH",
+        help=(
+            "Append the log to PATH, rolling it over daily and discarding anything older "
+            "than --log-retention-days. Without this the log goes to stderr."
+        ),
+    )
+    parser.add_argument(
+        "--log-retention-days",
+        type=int,
+        default=DEFAULT_LOG_RETENTION_DAYS,
+        metavar="DAYS",
+        help=(
+            f"How many days of rotated logs to keep with --log-file "
+            f"(default: {DEFAULT_LOG_RETENTION_DAYS})."
+        ),
     )
     parser.add_argument(
         "--out",
@@ -438,13 +464,48 @@ def collect(logger: logging.Logger, args: argparse.Namespace) -> int:
     return 0
 
 
+def configure_logging(log_file: Optional[str], retention_days: int) -> None:
+    """Send the log to stderr, or to a daily-rotated file when `log_file` is given.
+
+    Rotating in the collector rather than leaving the file to grow means a scheduled run
+    needs nothing but the crontab line: no shell redirection to manage and no logrotate
+    config to install on the host.
+    """
+    if not log_file:
+        logging.basicConfig(
+            level=logging.INFO, format=LOG_FORMAT, datefmt=LOG_DATE_FORMAT, force=True
+        )
+        return
+
+    directory = os.path.dirname(os.path.abspath(log_file))
+    os.makedirs(directory, exist_ok=True)
+
+    # One run a day, so a daily rollover makes backupCount a retention in days. Rollover
+    # is decided from the file's own timestamps, which is what makes it work in a process
+    # that exits between runs rather than one that stays up.
+    handler = TimedRotatingFileHandler(
+        log_file,
+        when="midnight",
+        backupCount=max(retention_days, 0),
+        encoding="utf-8",
+    )
+    handler.setFormatter(logging.Formatter(LOG_FORMAT, datefmt=LOG_DATE_FORMAT))
+    # force=True because basicConfig is a no-op once the root logger has a handler,
+    # which would leave --log-file silently writing nowhere
+    logging.basicConfig(level=logging.INFO, handlers=[handler], force=True)
+
+
 def main() -> None:
     """Run the collector as a console script."""
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
-    logger = logging.getLogger(__name__)
     args = parse_args()
+    configure_logging(args.log_file, args.log_retention_days)
+    logger = logging.getLogger(__name__)
+
     if args.jitter < 0:
         logger.error("--jitter must not be negative (got %d).", args.jitter)
+        sys.exit(2)
+    if args.log_retention_days < 1:
+        logger.error("--log-retention-days must be at least 1 (got %d).", args.log_retention_days)
         sys.exit(2)
 
     try:
