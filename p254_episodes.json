@@ -1,12 +1,21 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-03T18:32:59+00:00",
+  "generated_at": "2026-12-07T08:11:41+00:00",
   "show_url": "https://www.rtp.pt/play/p254/alta-tensao",
   "program_id": 254,
   "show_name": "Alta Tensão",
   "image_url": "https://cdn-images.rtp.pt/EPG/radio/imagens/1068_13597_40984.png",
   "episode_count": 128,
   "episodes": [
+    {
+      "guid": "https://www.rtp.pt/play/p254/e972409/alta-tensao",
+      "url": "https://www.rtp.pt/play/p254/e972409/alta-tensao",
+      "title": "Dream Theater, King Crimson, Heavy Ocean.",
+      "date_str": "07 dez. 2026",
+      "pub_date": "2026-12-07T00:00:00+00:00",
+      "mp3_url": "https://cdn-ondemand.rtp.pt/nas2.share/wavrss/at3/2612/ATNET2F07Dezembro2026dREA_613031-1068-2612042354.mp3",
+      "description": "Dream Theater, King Crimson, Osyron, Heavy Ocean, End Of Green, Pestilent Scars, Azarath, Pure Reason Revolution."
+    },
     {
       "guid": "https://www.rtp.pt/play/p254/e970488/alta-tensao",
       "url": "https://www.rtp.pt/play/p254/e970488/alta-tensao",
@@ -1149,15 +1158,6 @@
       "pub_date": "2026-04-29T00:00:00+00:00",
       "mp3_url": "https://cdn-ondemand.rtp.pt/nas2.share/wavrss/at3/2604/ATNET4f29ABRIL2026_585143-1068-2604240142.mp3",
       "description": "Armored Saint, Robin Trower, Heaven & Hell, Alice Cooper, Anifernyen, Mammon's Throne, Fleshcrawl, Vanderlust."
-    },
-    {
-      "guid": "https://www.rtp.pt/play/p254/e924558/alta-tensao",
-      "url": "https://www.rtp.pt/play/p254/e924558/alta-tensao",
-      "title": "Sandmind - Especial / Entrevista",
-      "date_str": "28 abr. 2026",
-      "pub_date": "2026-04-28T00:00:00+00:00",
-      "mp3_url": "https://cdn-ondemand.rtp.pt/nas2.share/wavrss/at3/2604/ATNET3f28ABRIL2026SANDMIN_585141-1068-2604240130.mp3",
-      "description": "Sandmind - Especial / Entrevista"
     }
   ]
 }
