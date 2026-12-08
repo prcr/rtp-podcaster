@@ -16,10 +16,12 @@ import argparse
 import logging
 import os
 import random
+import re
 import subprocess
 import sys
 import tempfile
 import time
+from datetime import datetime, timezone
 from logging.handlers import TimedRotatingFileHandler
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Optional
@@ -47,7 +49,7 @@ DEFAULT_WORKFLOW_REF = "main"
 # tell which run a line came from, or whether a run happened at all.
 LOG_FORMAT = "%(asctime)s %(levelname)s: %(message)s"
 LOG_DATE_FORMAT = "%Y-%m-%d %H:%M:%S%z"
-DEFAULT_LOG_RETENTION_DAYS = 90
+DEFAULT_LOG_RETENTION_MONTHS = 3
 
 
 def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
@@ -109,18 +111,18 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         default=None,
         metavar="PATH",
         help=(
-            "Append the log to PATH, rolling it over daily and discarding anything older "
-            "than --log-retention-days. Without this the log goes to stderr."
+            "Append the log to PATH, rolling it over monthly and discarding anything "
+            "older than --log-retention-months. Without this the log goes to stderr."
         ),
     )
     parser.add_argument(
-        "--log-retention-days",
+        "--log-retention-months",
         type=int,
-        default=DEFAULT_LOG_RETENTION_DAYS,
-        metavar="DAYS",
+        default=DEFAULT_LOG_RETENTION_MONTHS,
+        metavar="MONTHS",
         help=(
-            f"How many days of rotated logs to keep with --log-file "
-            f"(default: {DEFAULT_LOG_RETENTION_DAYS})."
+            f"How many months of rotated logs to keep with --log-file "
+            f"(default: {DEFAULT_LOG_RETENTION_MONTHS})."
         ),
     )
     parser.add_argument(
@@ -464,8 +466,32 @@ def collect(logger: logging.Logger, args: argparse.Namespace) -> int:
     return 0
 
 
-def configure_logging(log_file: Optional[str], retention_days: int) -> None:
-    """Send the log to stderr, or to a daily-rotated file when `log_file` is given.
+class MonthlyRotatingFileHandler(TimedRotatingFileHandler):
+    """Roll the log over at the start of each calendar month.
+
+    The stdlib handler has no monthly interval — `when` offers seconds, minutes, hours,
+    days, midnight and weekdays only — so the rollover boundary is computed here instead.
+    """
+
+    def __init__(self, filename: str, backup_count: int, encoding: str = "utf-8"):
+        # "D" is a placeholder: computeRollover below decides the real boundary. suffix
+        # and extMatch have to agree, or getFilesToDelete finds nothing and backup_count
+        # stops being enforced, which would let the history grow unbounded.
+        super().__init__(
+            filename, when="D", interval=1, backupCount=backup_count, encoding=encoding
+        )
+        self.suffix = "%Y-%m"
+        self.extMatch = re.compile(r"^\d{4}-\d{2}(\.\w+)?$", re.ASCII)
+
+    def computeRollover(self, currentTime: int) -> int:
+        """Return the first instant of the month after `currentTime`."""
+        now = datetime.fromtimestamp(currentTime, tz=timezone.utc).astimezone()
+        year, month = (now.year + 1, 1) if now.month == 12 else (now.year, now.month + 1)
+        return int(datetime(year, month, 1, tzinfo=now.tzinfo).timestamp())
+
+
+def configure_logging(log_file: Optional[str], retention_months: int) -> None:
+    """Send the log to stderr, or to a monthly-rotated file when `log_file` is given.
 
     Rotating in the collector rather than leaving the file to grow means a scheduled run
     needs nothing but the crontab line: no shell redirection to manage and no logrotate
@@ -480,15 +506,11 @@ def configure_logging(log_file: Optional[str], retention_days: int) -> None:
     directory = os.path.dirname(os.path.abspath(log_file))
     os.makedirs(directory, exist_ok=True)
 
-    # One run a day, so a daily rollover makes backupCount a retention in days. Rollover
-    # is decided from the file's own timestamps, which is what makes it work in a process
-    # that exits between runs rather than one that stays up.
-    handler = TimedRotatingFileHandler(
-        log_file,
-        when="midnight",
-        backupCount=max(retention_days, 0),
-        encoding="utf-8",
-    )
+    # One run a day writes about nine lines, so a month per file keeps the current month
+    # readable in one go while backup_count bounds the history. Rollover is decided from
+    # the file's own timestamps, which is what makes it work in a process that exits
+    # between runs rather than one that stays up.
+    handler = MonthlyRotatingFileHandler(log_file, backup_count=max(retention_months, 0))
     handler.setFormatter(logging.Formatter(LOG_FORMAT, datefmt=LOG_DATE_FORMAT))
     # force=True because basicConfig is a no-op once the root logger has a handler,
     # which would leave --log-file silently writing nowhere
@@ -498,14 +520,16 @@ def configure_logging(log_file: Optional[str], retention_days: int) -> None:
 def main() -> None:
     """Run the collector as a console script."""
     args = parse_args()
-    configure_logging(args.log_file, args.log_retention_days)
+    configure_logging(args.log_file, args.log_retention_months)
     logger = logging.getLogger(__name__)
 
     if args.jitter < 0:
         logger.error("--jitter must not be negative (got %d).", args.jitter)
         sys.exit(2)
-    if args.log_retention_days < 1:
-        logger.error("--log-retention-days must be at least 1 (got %d).", args.log_retention_days)
+    if args.log_retention_months < 1:
+        logger.error(
+            "--log-retention-months must be at least 1 (got %d).", args.log_retention_months
+        )
         sys.exit(2)
 
     try:
