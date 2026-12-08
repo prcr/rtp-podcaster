@@ -4,12 +4,13 @@ import json
 import logging
 import re
 from datetime import datetime, timezone
-from logging.handlers import TimedRotatingFileHandler
+import pathlib
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from rtp_podcaster.collect import (
+    MonthlyRotatingFileHandler,
     collect,
     configure_logging,
     commit_snapshot,
@@ -421,24 +422,65 @@ def test_configure_logging_without_a_file_goes_to_stderr(tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
-def test_configure_logging_rotates_daily_and_keeps_the_retention(tmp_path):
-    """Verify --log-file installs a daily rollover that keeps retention_days of history."""
+def test_configure_logging_rotates_monthly_and_keeps_the_retention(tmp_path):
+    """Verify --log-file installs a monthly rollover keeping retention_months of history."""
     log = tmp_path / "nested" / "collect.log"
 
     with patch("rtp_podcaster.collect.logging.basicConfig") as mock_basic:
-        configure_logging(str(log), 90)
+        configure_logging(str(log), 3)
 
     handler = mock_basic.call_args.kwargs["handlers"][0]
     try:
-        assert isinstance(handler, TimedRotatingFileHandler)
-        assert handler.when == "MIDNIGHT"
-        assert handler.backupCount == 90
+        assert isinstance(handler, MonthlyRotatingFileHandler)
+        assert handler.backupCount == 3
+        assert handler.suffix == "%Y-%m"
         # The directory is created rather than the run failing on a fresh host
         assert log.parent.is_dir()
         # Timestamps are what make a once-a-day append log readable
         assert "%(asctime)s" in (handler.formatter._fmt or "")
     finally:
         handler.close()
+
+
+@pytest.mark.parametrize(
+    ("at", "expected"),
+    [
+        ("2026-12-08T10:00:00", "2027-01-01T00:00:00"),  # December wraps the year
+        ("2026-01-31T23:59:59", "2026-02-01T00:00:00"),  # 31-day month
+        ("2026-02-05T12:00:00", "2026-03-01T00:00:00"),  # short month
+        ("2028-02-05T12:00:00", "2028-03-01T00:00:00"),  # leap February
+    ],
+)
+def test_monthly_rollover_lands_on_the_first_of_the_next_month(tmp_path, at, expected):
+    """Verify the rollover boundary is the next calendar month, including year wrap."""
+    handler = MonthlyRotatingFileHandler(str(tmp_path / "c.log"), backup_count=3)
+    try:
+        now = datetime.fromisoformat(at).astimezone()
+        rollover = handler.computeRollover(int(now.timestamp()))
+        assert datetime.fromtimestamp(rollover).astimezone().isoformat()[:19] == expected
+    finally:
+        handler.close()
+
+
+def test_monthly_backups_are_still_pruned(tmp_path):
+    """Verify old monthly files are found for deletion, so retention is enforced.
+
+    suffix and extMatch have to agree: if they disagree, getFilesToDelete silently
+    matches nothing and the history grows without bound despite backupCount.
+    """
+    log = tmp_path / "collect.log"
+    log.write_text("current\n", encoding="utf-8")
+    for month in ("2026-07", "2026-08", "2026-09", "2026-10", "2026-11"):
+        (tmp_path / f"collect.log.{month}").write_text("old\n", encoding="utf-8")
+
+    handler = MonthlyRotatingFileHandler(str(log), backup_count=3)
+    try:
+        doomed = sorted(pathlib.Path(p).name for p in handler.getFilesToDelete())
+    finally:
+        handler.close()
+
+    # Five backups, keeping three, so the two oldest go
+    assert doomed == ["collect.log.2026-07", "collect.log.2026-08"]
 
 
 def test_configure_logging_tolerates_a_zero_retention(tmp_path):

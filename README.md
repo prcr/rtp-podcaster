@@ -92,9 +92,10 @@ somewhere in 06:45–07:15 rather than on the hour every day:
 `--jitter` picks the delay inside the collector, so it works the same however the run is
 scheduled, and the chosen delay is written to the log.
 
-`--log-file` appends to the given path, rolls it over daily and keeps
-`--log-retention-days` of history (90 by default), so the log does not grow without
-bound and no logrotate config is needed on the host. Each line is timestamped, since a
+`--log-file` appends to the given path, rolls it over at the start of each calendar
+month and keeps `--log-retention-months` of history (3 by default), so the log does not
+grow without bound and no logrotate config is needed on the host. Rotated files are
+named for their month, e.g. `rtp-collect.log.2026-12`. Each line is timestamped, since a
 scheduled run appends one block a day to the same file. Without `--log-file` the log
 goes to stderr as before.
 
@@ -152,6 +153,8 @@ ERROR: Run this from a machine on an ordinary ISP connection. ...
 - `--force-refresh`: Re-fetch metadata for every listed episode instead of only the unknown ones. The existing snapshot is still read, so episodes the listing no longer carries are kept.
 - `--push`: Commit to the data branch and trigger the publish workflow.
 - `--jitter SECONDS`: Sleep a random 0..SECONDS before starting. Default 0.
+- `--log-file PATH`: Append the log to PATH, rotated monthly. Without it the log goes to stderr.
+- `--log-retention-months MONTHS`: Months of rotated logs to keep (default 3).
 - `--no-trigger`: Push, but do not ask the workflow to run.
 - `--out`: Also write the snapshot to a local file, for inspection.
 - `--remote` / `--data-branch`: Where the snapshot lives (default: `origin` / `episodes`).

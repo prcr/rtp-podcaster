@@ -152,12 +152,18 @@ generation, which happens in CI, so `lxml` never has to be compiled there.
   0..SECONDS before the first remote call, so a daily job does not hit rtp.pt at the same
   instant every day. It is off by default, behaves the same however a run is scheduled,
   and logs the delay it picked.
-- **The collector owns its log.** `--log-file` rolls the file over daily and keeps
-  `--log-retention-days` (90) of history, so a scheduled run needs no shell redirection
-  and no logrotate config on the host. Lines are timestamped because one run a day
-  appends to the same file. `configure_logging` passes `force=True`: `basicConfig` is a
-  no-op once the root logger has a handler, which would leave `--log-file` silently
-  writing nowhere.
+- **The collector owns its log.** `--log-file` rolls the file over at the start of each
+  calendar month and keeps `--log-retention-months` (3) of history, so a scheduled run
+  needs no shell redirection and no logrotate config on the host. Lines are timestamped
+  because one run a day appends to the same file. Two traps are handled in
+  `MonthlyRotatingFileHandler` and `configure_logging`:
+  - the stdlib `TimedRotatingFileHandler` has **no monthly interval** (`when` offers
+    seconds through weekdays), so `computeRollover` is overridden to return the first
+    instant of the next month, and `suffix`/`extMatch` are changed together — if they
+    disagree, `getFilesToDelete` matches nothing and the history grows unbounded despite
+    `backupCount`;
+  - `basicConfig` is a no-op once the root logger has a handler, so it is called with
+    `force=True`, otherwise `--log-file` would be accepted and silently write nowhere.
 - **One listing page**: `get_episode_list` requests only `page=1`, which carries about a
   dozen episodes, so `--max-episodes` is an upper bound on *retention*, not a discovery
   depth — asking for 128 still returns one page. The snapshot accumulates older episodes
