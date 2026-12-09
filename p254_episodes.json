@@ -1,12 +1,21 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-08T08:20:53+00:00",
+  "generated_at": "2026-12-09T08:01:51+00:00",
   "show_url": "https://www.rtp.pt/play/p254/alta-tensao",
   "program_id": 254,
   "show_name": "Alta Tensão",
   "image_url": "https://cdn-images.rtp.pt/EPG/radio/imagens/1068_13597_40984.png",
   "episode_count": 128,
   "episodes": [
+    {
+      "guid": "https://www.rtp.pt/play/p254/e972411/alta-tensao",
+      "url": "https://www.rtp.pt/play/p254/e972411/alta-tensao",
+      "title": "Down, Mgla, Engage The Enemy.",
+      "date_str": "09 dez. 2026",
+      "pub_date": "2026-12-09T00:00:00+00:00",
+      "mp3_url": "https://cdn-ondemand.rtp.pt/nas2.share/wavrss/at3/2612/ATNET4F09Dezembro2026dOWN_613035-1068-2612050003.mp3",
+      "description": "Down, Mgla, Kampfar, Engage The Enemy, Disfear, Saccage, Godsize Error, Dog Tired, Viscera, Rosetta, Touché Amoré, Overthrow."
+    },
     {
       "guid": "https://www.rtp.pt/play/p254/e972410/alta-tensao",
       "url": "https://www.rtp.pt/play/p254/e972410/alta-tensao",
@@ -1149,15 +1158,6 @@
       "pub_date": "2026-05-04T00:00:00+00:00",
       "mp3_url": "https://cdn-ondemand.rtp.pt/nas2.share/wavrss/at3/2605/ATNET2f04MAIO2026_586114-1068-2605010036.mp3",
       "description": "Black Label Society, Nurcry,  Tarantula, Living Tales, Dyecrest, Megadeth, Sepultura, Sacriversum, Necrotted, Chalice Of Suffering."
-    },
-    {
-      "guid": "https://www.rtp.pt/play/p254/e924560/alta-tensao",
-      "url": "https://www.rtp.pt/play/p254/e924560/alta-tensao",
-      "title": "Devildriver, Ratos De Porao,  Cobra Ao Pescoço.",
-      "date_str": "30 abr. 2026",
-      "pub_date": "2026-04-30T00:00:00+00:00",
-      "mp3_url": "https://cdn-ondemand.rtp.pt/nas2.share/wavrss/at3/2604/ATNET5f30ABRIL2026_585144-1068-2604240142.mp3",
-      "description": "Devildriver, Ratos De Porao,  Cobra Ao Pescoço, Bark, Pro-Pain, Agnostic Front , We All Rise, Teutonic Slaughter, Toxic Shock, Bitterness, Godsnake,   Warsenal,  Novembers Doom."
     }
   ]
 }
