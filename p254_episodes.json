@@ -1,12 +1,21 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-09T08:01:51+00:00",
+  "generated_at": "2026-12-10T08:03:08+00:00",
   "show_url": "https://www.rtp.pt/play/p254/alta-tensao",
   "program_id": 254,
   "show_name": "Alta Tensão",
   "image_url": "https://cdn-images.rtp.pt/EPG/radio/imagens/1068_13597_40984.png",
   "episode_count": 128,
   "episodes": [
+    {
+      "guid": "https://www.rtp.pt/play/p254/e972412/alta-tensao",
+      "url": "https://www.rtp.pt/play/p254/e972412/alta-tensao",
+      "title": "Bruce Dickinson, Karnivool, Black Widows.",
+      "date_str": "10 dez. 2026",
+      "pub_date": "2026-12-10T00:00:00+00:00",
+      "mp3_url": "https://cdn-ondemand.rtp.pt/nas2.share/wavrss/at3/2612/ATNET5F10Dezembro2026BRUC_613034-1068-2612050003.mp3",
+      "description": "Bruce Dickinson, Karnivool, Wheel, Eternity's End, Ulthima,  Vomitory, Troyen, Black Widows, E-L-R."
+    },
     {
       "guid": "https://www.rtp.pt/play/p254/e972411/alta-tensao",
       "url": "https://www.rtp.pt/play/p254/e972411/alta-tensao",
@@ -1149,15 +1158,6 @@
       "pub_date": "2026-05-05T00:00:00+00:00",
       "mp3_url": "https://cdn-ondemand.rtp.pt/nas2.share/wavrss/at3/2605/ATNET3f05MAIO2026AZZAYAEN_586115-1068-2605010039.mp3",
       "description": "Azzaya - Especial / Entrevista"
-    },
-    {
-      "guid": "https://www.rtp.pt/play/p254/e926192/alta-tensao",
-      "url": "https://www.rtp.pt/play/p254/e926192/alta-tensao",
-      "title": "Black Label Society, Tarantula, Megadeth.",
-      "date_str": "04 mai. 2026",
-      "pub_date": "2026-05-04T00:00:00+00:00",
-      "mp3_url": "https://cdn-ondemand.rtp.pt/nas2.share/wavrss/at3/2605/ATNET2f04MAIO2026_586114-1068-2605010036.mp3",
-      "description": "Black Label Society, Nurcry,  Tarantula, Living Tales, Dyecrest, Megadeth, Sepultura, Sacriversum, Necrotted, Chalice Of Suffering."
     }
   ]
 }
