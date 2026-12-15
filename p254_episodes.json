@@ -1,12 +1,21 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-14T08:04:54+00:00",
+  "generated_at": "2026-12-15T08:13:17+00:00",
   "show_url": "https://www.rtp.pt/play/p254/alta-tensao",
   "program_id": 254,
   "show_name": "Alta Tensão",
   "image_url": "https://cdn-images.rtp.pt/EPG/radio/imagens/1068_13597_40984.png",
   "episode_count": 128,
   "episodes": [
+    {
+      "guid": "https://www.rtp.pt/play/p254/e973546/alta-tensao",
+      "url": "https://www.rtp.pt/play/p254/e973546/alta-tensao",
+      "title": "Carmine Appice / Cactus - Especial / Entrevist",
+      "date_str": "15 dez. 2026",
+      "pub_date": "2026-12-15T00:00:00+00:00",
+      "mp3_url": "https://cdn-ondemand.rtp.pt/nas2.share/wavrss/at3/2612/AltaTensao1015Dezembro202_613639-1068-2612110028.mp3",
+      "description": "Carmine Appice / Cactus - Especial / Entrevista"
+    },
     {
       "guid": "https://www.rtp.pt/play/p254/e973541/alta-tensao",
       "url": "https://www.rtp.pt/play/p254/e973541/alta-tensao",
@@ -1149,15 +1158,6 @@
       "pub_date": "2026-05-07T00:00:00+00:00",
       "mp3_url": "https://cdn-ondemand.rtp.pt/nas2.share/wavrss/at3/2605/ATNET5f07MAIO2026_586118-1068-2605010048.mp3",
       "description": "Heathen, Angelus Apatrida, Vio-Lence, Soul Of Anubis, Misery Rites, Gozu, Harms, Nekromatics, Riverflame."
-    },
-    {
-      "guid": "https://www.rtp.pt/play/p254/e926195/alta-tensao",
-      "url": "https://www.rtp.pt/play/p254/e926195/alta-tensao",
-      "title": "Obscura, Frank Blackfire, On The Loose.",
-      "date_str": "06 mai. 2026",
-      "pub_date": "2026-05-06T00:00:00+00:00",
-      "mp3_url": "https://cdn-ondemand.rtp.pt/nas2.share/wavrss/at3/2605/ATNET4f06MAIO2026_586116-1068-2605010042.mp3",
-      "description": "Obscura, Pestilence, Cryptic Shift,Frank Blackfire, On The Loose, Undersave, Crimson Bridge, White Tundra."
     }
   ]
 }
