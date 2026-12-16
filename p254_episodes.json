@@ -1,12 +1,21 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-15T08:13:17+00:00",
+  "generated_at": "2026-12-16T08:13:39+00:00",
   "show_url": "https://www.rtp.pt/play/p254/alta-tensao",
   "program_id": 254,
   "show_name": "Alta Tensão",
   "image_url": "https://cdn-images.rtp.pt/EPG/radio/imagens/1068_13597_40984.png",
   "episode_count": 128,
   "episodes": [
+    {
+      "guid": "https://www.rtp.pt/play/p254/e973540/alta-tensao",
+      "url": "https://www.rtp.pt/play/p254/e973540/alta-tensao",
+      "title": "Satanic Planet, Whiplash, Serrabulho.",
+      "date_str": "16 dez. 2026",
+      "pub_date": "2026-12-16T00:00:00+00:00",
+      "mp3_url": "https://cdn-ondemand.rtp.pt/nas2.share/wavrss/at3/2612/ATNET3F16Dezembro20262Hor_613636-1068-2612102351.mp3",
+      "description": "Satanic Planet, Whiplash, Vigil, Cornucopia, Heathen, Serrabulho, Jarda, Yaatana, Shores Of Null, Stormruler."
+    },
     {
       "guid": "https://www.rtp.pt/play/p254/e973546/alta-tensao",
       "url": "https://www.rtp.pt/play/p254/e973546/alta-tensao",
@@ -1149,15 +1158,6 @@
       "pub_date": "2026-05-11T00:00:00+00:00",
       "mp3_url": "https://cdn-ondemand.rtp.pt/nas2.share/wavrss/at3/2605/ATNET2f11MAIO2026_586895-1068-2605080139.mp3",
       "description": "Bewitched, Udo, Generation Steel, Heavy Metal Shrapnel, Midnight Rider, Gotthard, Astriferous, Sarcasm, The Great Observer, Volcandra, Elder."
-    },
-    {
-      "guid": "https://www.rtp.pt/play/p254/e926196/alta-tensao",
-      "url": "https://www.rtp.pt/play/p254/e926196/alta-tensao",
-      "title": "Heathen, Angelus Apatrida, Soul Of Anubis.",
-      "date_str": "07 mai. 2026",
-      "pub_date": "2026-05-07T00:00:00+00:00",
-      "mp3_url": "https://cdn-ondemand.rtp.pt/nas2.share/wavrss/at3/2605/ATNET5f07MAIO2026_586118-1068-2605010048.mp3",
-      "description": "Heathen, Angelus Apatrida, Vio-Lence, Soul Of Anubis, Misery Rites, Gozu, Harms, Nekromatics, Riverflame."
     }
   ]
 }
