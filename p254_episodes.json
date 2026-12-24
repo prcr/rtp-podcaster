@@ -1,12 +1,21 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-23T08:17:09+00:00",
+  "generated_at": "2026-12-24T08:18:27+00:00",
   "show_url": "https://www.rtp.pt/play/p254/alta-tensao",
   "program_id": 254,
   "show_name": "Alta Tensão",
   "image_url": "https://cdn-images.rtp.pt/EPG/radio/imagens/1068_13597_40984.png",
   "episode_count": 128,
   "episodes": [
+    {
+      "guid": "https://www.rtp.pt/play/p254/e975211/alta-tensao",
+      "url": "https://www.rtp.pt/play/p254/e975211/alta-tensao",
+      "title": "Bizarra Locomotiva 2015 Rui Sidónio - songwise",
+      "date_str": "24 dez. 2026",
+      "pub_date": "2026-12-24T00:00:00+00:00",
+      "mp3_url": "https://cdn-ondemand.rtp.pt/nas2.share/wavrss/at3/2612/ATNET5F24Dezembro2026Sid_614574-1068-2612172249.mp3",
+      "description": "Bizarra Locomotiva 2015 Rui Sidónio - songwise"
+    },
     {
       "guid": "https://www.rtp.pt/play/p254/e975215/alta-tensao",
       "url": "https://www.rtp.pt/play/p254/e975215/alta-tensao",
@@ -1149,15 +1158,6 @@
       "pub_date": "2026-05-18T00:00:00+00:00",
       "mp3_url": "https://cdn-ondemand.rtp.pt/nas2.share/wavrss/at3/2605/ATNET2f18MAIO2026_587852-1068-2605150052.mp3",
       "description": "At The Gates, Rexoria, Crimson Day, Drakkar,  Alhambra, Unicorn Umbrellas,  Saga, Nox Infernum , Acolythus, Vanden Plas."
-    },
-    {
-      "guid": "https://www.rtp.pt/play/p254/e927624/alta-tensao",
-      "url": "https://www.rtp.pt/play/p254/e927624/alta-tensao",
-      "title": "Venom, Iron Maiden, Lord Of Confusion.",
-      "date_str": "14 mai. 2026",
-      "pub_date": "2026-05-14T00:00:00+00:00",
-      "mp3_url": "https://cdn-ondemand.rtp.pt/nas2.share/wavrss/at3/2605/ATNET5f14MAIO2026_586897-1068-2605080147.mp3",
-      "description": "Venom, Iron Maiden, Anthrax, Lord Of Confusion, Witchsorrow, Solace, Desoration, Arise From Worms, Magenta."
     }
   ]
 }
