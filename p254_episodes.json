@@ -1,12 +1,21 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-24T08:18:27+00:00",
+  "generated_at": "2026-12-28T08:20:55+00:00",
   "show_url": "https://www.rtp.pt/play/p254/alta-tensao",
   "program_id": 254,
   "show_name": "Alta Tensão",
   "image_url": "https://cdn-images.rtp.pt/EPG/radio/imagens/1068_13597_40984.png",
   "episode_count": 128,
   "episodes": [
+    {
+      "guid": "https://www.rtp.pt/play/p254/e976675/alta-tensao",
+      "url": "https://www.rtp.pt/play/p254/e976675/alta-tensao",
+      "title": "Forbidden To Fly 2016 - Especial / Entrevista",
+      "date_str": "28 dez. 2026",
+      "pub_date": "2026-12-28T00:00:00+00:00",
+      "mp3_url": "https://cdn-ondemand.rtp.pt/nas2.share/wavrss/at3/2612/ATNET2F28Dezembro2026Hora_615427-1068-2612241200.mp3",
+      "description": null
+    },
     {
       "guid": "https://www.rtp.pt/play/p254/e975211/alta-tensao",
       "url": "https://www.rtp.pt/play/p254/e975211/alta-tensao",
@@ -1149,15 +1158,6 @@
       "pub_date": "2026-05-19T00:00:00+00:00",
       "mp3_url": "https://cdn-ondemand.rtp.pt/nas2.share/wavrss/at3/2605/ATNET3f19MAIO2026THROUGHV_588290-1068-2605181959.mp3",
       "description": null
-    },
-    {
-      "guid": "https://www.rtp.pt/play/p254/e929277/alta-tensao",
-      "url": "https://www.rtp.pt/play/p254/e929277/alta-tensao",
-      "title": "At The Gates, Alhambra, Nox Infernum.",
-      "date_str": "18 mai. 2026",
-      "pub_date": "2026-05-18T00:00:00+00:00",
-      "mp3_url": "https://cdn-ondemand.rtp.pt/nas2.share/wavrss/at3/2605/ATNET2f18MAIO2026_587852-1068-2605150052.mp3",
-      "description": "At The Gates, Rexoria, Crimson Day, Drakkar,  Alhambra, Unicorn Umbrellas,  Saga, Nox Infernum , Acolythus, Vanden Plas."
     }
   ]
 }
