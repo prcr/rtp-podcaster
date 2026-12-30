@@ -1,12 +1,21 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-29T08:06:18+00:00",
+  "generated_at": "2026-12-30T08:05:33+00:00",
   "show_url": "https://www.rtp.pt/play/p254/alta-tensao",
   "program_id": 254,
   "show_name": "Alta Tensão",
   "image_url": "https://cdn-images.rtp.pt/EPG/radio/imagens/1068_13597_40984.png",
   "episode_count": 128,
   "episodes": [
+    {
+      "guid": "https://www.rtp.pt/play/p254/e976677/alta-tensao",
+      "url": "https://www.rtp.pt/play/p254/e976677/alta-tensao",
+      "title": "Echidna 2011 - Especial / Entrevista",
+      "date_str": "30 dez. 2026",
+      "pub_date": "2026-12-30T00:00:00+00:00",
+      "mp3_url": "https://cdn-ondemand.rtp.pt/nas2.share/wavrss/at3/2612/ATNET4F30Dezembro2026Echi_615431-1068-2612241203.mp3",
+      "description": null
+    },
     {
       "guid": "https://www.rtp.pt/play/p254/e976673/alta-tensao",
       "url": "https://www.rtp.pt/play/p254/e976673/alta-tensao",
@@ -1149,15 +1158,6 @@
       "pub_date": "2026-05-21T00:00:00+00:00",
       "mp3_url": "https://cdn-ondemand.rtp.pt/nas2.share/wavrss/at3/2605/ATNET5f21MAIO2026_588291-1068-2605181959.mp3",
       "description": "Gama Bomb, Ektomorf, Filii Nigrantium Infernalium, Last Piss Before Death, Leatherhead, Sandstorm, Ascended Master, Midnight Fortress, Savage Mania, Accuser, Scarab."
-    },
-    {
-      "guid": "https://www.rtp.pt/play/p254/e929276/alta-tensao",
-      "url": "https://www.rtp.pt/play/p254/e929276/alta-tensao",
-      "title": "SatchVai, Secret Chord, Vision Divine.",
-      "date_str": "20 mai. 2026",
-      "pub_date": "2026-05-20T00:00:00+00:00",
-      "mp3_url": "https://cdn-ondemand.rtp.pt/nas2.share/wavrss/at3/2605/ATNET4f20MAIO2026_587850-1068-2605150046.mp3",
-      "description": "SatchVai,  Aerosmith, Moxy, 1994:, Clutch, Secret Chord, Vision Divine, Dark Heart, Fadrait."
     }
   ]
 }
